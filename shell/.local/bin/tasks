@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 #
-# tasks - concurrency-safe board tool for the .tasks/ task-file protocol.
+# tasks - concurrency-safe board tool for the central-store task-file
+# protocol.
 #
 # The dashboard is a derived artifact: `render` rebuilds it from the task
-# files under a process-held flock on .tasks/.lock, so concurrent sessions
-# serialize harmlessly and never lose an update. Task ownership is claimed
-# atomically via an O_EXCL sidecar (<taskfile>.claim), never by editing a
-# text field. Bulky agent reports are deposited under
-# .tasks/reports/<taskfile>/NN-<slug>.md by `tasks report` under the same
-# lock and linked from the Work Log with a one-line digest. See
+# files under a process-held flock on the board slice's .lock file, so
+# concurrent sessions serialize harmlessly and never lose an update. Task
+# ownership is claimed atomically via an O_EXCL sidecar (<taskfile>.claim),
+# never by editing a text field. Agent reports are deposited under
+# <slice>/reports/<taskfile-basename>/NN-<slug>.md by `tasks report` under
+# the same lock and linked from the Work Log with a one-line digest. See
 # ~/.agents/skills/task-files/SKILL.md, section
 # "Concurrency and Multi-Session Safety".
 
@@ -1049,10 +1050,11 @@ usage() {
 Usage: tasks <command> [options]
 
 Commands:
-  init [--dir DIR]                     Scaffold a .tasks/ directory and empty
-                                       board; unpinned init inside a project
-                                       under the dev root scaffolds the
-                                       project's central-store slice instead
+  init [--dir DIR]                     Scaffold the resolved board: the
+                                       project's store slice for a dev-root
+                                       project, mapped or derived, a --dir
+                                       or TASKS_DIR pin elsewhere; lays out
+                                       dashboard.md, current/, and archive/
                                        (see the board location paragraph).
   render [--dir DIR]                   Rebuild dashboard.md from the task files (locked).
   new --id ID --name NAME [opts]       Create a task file with canonical header fields.
