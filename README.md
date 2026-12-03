@@ -35,7 +35,7 @@ dotfiles/
 │       ├── oc-continue
 │       ├── pi-continue
 │       ├── task-metrics
-│       └── tasks
+│       └── tasks       # -> the tasks store's bin/tasks (relative symlink)
 ├── tmux/               # Tmux configuration
 │   ├── .tmux.conf      # -> ~/.tmux.conf
 │   └── .local/bin/     # -> ~/.local/bin
