@@ -257,5 +257,5 @@ if (( $+commands[pi] )); then
     export PI_CODING_AGENT_SESSION_DIR="$HOME/.local/share/pi/sessions"
 fi
 if [[ -x "$HOME/.local/bin/tasks" ]]; then
-    export TASKS_SESSION="${TASKS_SESSION:-$(hostname -s 2>/dev/null || hostname)-$}"
+    export TASKS_SESSION="${TASKS_SESSION:-$(hostname -s 2>/dev/null || hostname)-$$}"
 fi

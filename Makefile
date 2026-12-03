@@ -10,7 +10,7 @@ TASKS_STORE := /home/khave/dev/tasks
 # Stow packages (Linux dotfiles)
 STOW_PACKAGES_ALL := shell tmux isort agents opencode claudecode
 BASE_PACKAGES := shell tmux isort
-BASE_IGNORE := --ignore='(^|/)(oc-continue|pi-continue|task-metrics|tasks)$'
+BASE_IGNORE := --ignore='(^|/)(oc-continue|pi-continue|task-metrics|tasks)$$'
 STOW_TARGET   := $(HOME)
 
 # Optional tool packages are stowed only when the tool is installed. If PATH
@@ -328,7 +328,7 @@ endif
 verify:
 	@mkdir -p $(FLEET_VERIFY_SCRATCH)
 	@echo "Running the container verification suite (repo read-only, network off)..."
-	docker run --rm --network none -v $(CURDIR):/root/dotfiles:ro -v $(TASKS_STORE):/root/tasks:ro $(DOCKER_WORKTREE_GIT_MOUNT) -v $(FLEET_VERIFY_SCRATCH):/scratch -e TMPDIR=/scratch -w /root/dotfiles $(CONTAINER):latest sh -c 'make verify-inner; rc=$$?; rm -rf /scratch/* /scratch/.[!.]* /scratch/..?* 2>/dev/null; exit $$rc'; status=$$?; rmdir $(FLEET_VERIFY_SCRATCH) 2>/dev/null; exit $$status
+	docker run --rm --network none -v $(CURDIR):/root/dotfiles:ro -v $(TASKS_STORE):/root/tasks:ro $(DOCKER_WORKTREE_GIT_MOUNT) -v $(FLEET_VERIFY_SCRATCH):/scratch -e TMPDIR=/scratch -w /root/dotfiles $(CONTAINER):ai sh -c 'make verify-inner; rc=$$?; rm -rf /scratch/* /scratch/.[!.]* /scratch/..?* 2>/dev/null; exit $$rc'; status=$$?; rmdir $(FLEET_VERIFY_SCRATCH) 2>/dev/null; exit $$status
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 

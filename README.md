@@ -103,7 +103,7 @@ Task-access contract: the fleet's per-role CLI-only verb map lives at [`tests/fi
 (per-package stow forms such as `make stow-shell`, the sync and readopt
 targets, and each test suite); this table keeps only the highlights.
 
-**Container Usage:** Run `make build` and `make run` for the base image. Use `make build-ai` and `make run-ai` for the separate AI-enabled image. pi remains host-only.
+**Container Usage:** Run `make build` and `make run` for the base image. Use `make build-ai` and `make run-ai` for the separate AI-enabled image. pi remains host-only. Build the AI image before running `make verify`.
 
 ## Packages
 

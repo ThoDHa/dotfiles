@@ -25,7 +25,7 @@ make -n bootstrap | grep -Fxq './bootstrap/setup.sh'
 make -n bootstrap-ai | grep -Fxq './bootstrap/setup.sh --ai'
 base_stow="$(make -n stow-base clean-stow-base)"
 grep -Fq 'shell tmux isort' <<<"$base_stow"
-grep -Fq -- '--ignore=' <<<"$base_stow"
+grep -Fq -- "--ignore='(^|/)(oc-continue|pi-continue|task-metrics|tasks)\$'" <<<"$base_stow"
 if grep -Eq '\.agents|\.claude|\.config/opencode' <<<"$base_stow"; then
     echo "Base stow touches AI configurations" >&2; exit 1
 fi

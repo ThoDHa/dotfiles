@@ -207,7 +207,6 @@ step_stow() {
 step_ai_stow() {
     local force_flags=()
     [ "$WANT_OPENCODE" = "1" ] && force_flags+=(FORCE_OPENCODE=1)
-    [ "$WANT_CLAUDE"   = "1" ] && force_flags+=(FORCE_CLAUDECODE=1)
     make -C "$DOTFILES_DIR" stow-ai "${force_flags[@]}"
 }
 
