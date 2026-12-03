@@ -26,7 +26,7 @@
 #   6. line budgets           per-file agent budgets (manager 385,
 #                             worker 130, verifier 120, reviewer 152,
 #                             planner 125, advisor 95, scout 105), rules 190,
-#                             SKILL.md 935, README/DESIGN under 335;
+#                             README/DESIGN under 335;
 #                             this enumeration is parsed and compared
 #                             against the map, failing on disagreement
 #   7. shell rule identity    the planner and advisor permissions lists
@@ -126,7 +126,10 @@ CORPUS_DOCS_DIR="."
 # floor is the additive raise: a raise requires a growth event
 # sanctioned by a dispatch or parent plan, with the sanctioning unit
 # recorded in this registry; absent that record the prior value
-# stands. scout.md's
+# stands. The SKILL.md class budget retired with the task-files skill's
+# move to the tasks store (MOVE-3-2): the store's check-skill-budget
+# enforces it now, re-derived at adoption from this file's retired pin
+# (935). scout.md's
 # entry was reset by the same formula from its post-ORCH-4-5-3
 # measured state (93 lines) when the sanctioned stuck-investigation
 # dispatch block grew the file (sanctioning unit ORCH-4-5-3), the
@@ -140,7 +143,6 @@ CORPUS_DOCS_DIR="."
 # without an entry, or an entry without a tracked file, fails the
 # budget check.
 BUDGET_RULE_LINES=190
-BUDGET_SKILL_LINES=935
 BUDGET_CORPUS_DOC_LINES=335
 declare -A BUDGET_AGENT_FILE_LINES=(
 	[opencode/.config/opencode/agents/manager.md]=385
@@ -193,8 +195,16 @@ assert_present() { # file; tracked files can still vanish from a worktree
 	[[ -f $1 ]] || fail_at "$1" 1 "tracked file missing from the worktree"
 }
 
+# Surfaces whose real files moved to the tasks store (the task-files
+# skill, MOVE-3-2): the repo path is a store symlink, so the surface
+# leaves the corpus census and the budget map, and the store's
+# check-skill-budget owns its budget. Kept as an explicit list rather
+# than a symlink filter so a future corpus-internal symlink fails loudly
+# in the budget checks instead of silently dropping out of the census.
+STORE_MOVED_RE='^agents/\.agents/skills/task-files/SKILL\.md$'
+
 md_corpus_files() {
-	git ls-files -- "${CORPUS_SCOPES[@]}" | grep -E '\.md$'
+	git ls-files -- "${CORPUS_SCOPES[@]}" | grep -E '\.md$' | grep -Ev "$STORE_MOVED_RE"
 }
 
 declare -A TRACKED=()
@@ -486,7 +496,7 @@ check_inventory_membership() {
 			expected="$(inventory_corpus_docs_members)"
 			source_desc="tracked .md outside the excluded trees, minus $INVENTORY itself"
 		else
-			expected="$(git ls-files -- "${INV_DIR[$name]}" | grep -E '\.md$' | sort)"
+			expected="$(git ls-files -- "${INV_DIR[$name]}" | grep -E '\.md$' | grep -Ev "$STORE_MOVED_RE" | sort)"
 			source_desc="git ls-files ${INV_DIR[$name]} (markdown only)"
 		fi
 		if [[ "${INV_ENTRY_TOTAL[$name]}" -eq 0 ]]; then
@@ -529,10 +539,9 @@ check_budget_header_truth() {
 	' "$self_file")"
 	joined="${joined//$'\n'/ }"
 	for needle in manager worker verifier reviewer planner advisor scout \
-		rules "SKILL.md" "README/DESIGN under"; do
+		rules "README/DESIGN under"; do
 		case "$needle" in
 			rules) expected=$BUDGET_RULE_LINES ;;
-			"SKILL.md") expected=$BUDGET_SKILL_LINES ;;
 			"README/DESIGN under") expected=$BUDGET_CORPUS_DOC_LINES ;;
 			*) expected="${BUDGET_AGENT_FILE_LINES[$AGENTS_SCOPE/$needle.md]-}" ;;
 		esac
@@ -558,7 +567,6 @@ check_line_budgets() {
 				fi
 				;;
 			"$RULES_SCOPE"/*.md) budget=$BUDGET_RULE_LINES ;;
-			"$SKILL_SCOPE"/*/SKILL.md) budget=$BUDGET_SKILL_LINES ;;
 			README.md | opencode/DESIGN.md | pi/DESIGN.md) budget=$BUDGET_CORPUS_DOC_LINES ;;
 		esac
 		[[ -n "$budget" ]] || continue
