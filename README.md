@@ -5,10 +5,14 @@ Personal configuration files managed with [GNU Stow](https://www.gnu.org/softwar
 ## Quick Start
 
 ```bash
-# Clone and bootstrap everything (tools + configs)
-git clone https://github.com/ThoDHa/dotfiles.git ~/dotfiles
-cd ~/dotfiles
+# Clone and bootstrap the base development environment
+mkdir -p ~/dev
+git clone https://github.com/ThoDHa/dotfiles.git ~/dev/.dotfiles
+cd ~/dev/.dotfiles
 make bootstrap
+
+# Optional: add AI tools and configs (only on machines that need them)
+# make bootstrap-ai
 
 # Restart shell when done
 exec zsh
@@ -17,9 +21,9 @@ exec zsh
 **Alternative:** If you just want to symlink configs without installing tools:
 
 ```bash
-git clone https://github.com/ThoDHa/dotfiles.git ~/dotfiles
-cd ~/dotfiles
-make install
+git clone https://github.com/ThoDHa/dotfiles.git ~/dev/.dotfiles
+cd ~/dev/.dotfiles
+make stow-base
 ```
 
 ## Structure
@@ -85,7 +89,10 @@ Task-access contract: the fleet's per-role CLI-only verb map lives at [`tests/fi
 
 | Command | Description |
 |---------|-------------|
-| `make bootstrap` | Full setup: install tools + symlink all configs |
+| `make bootstrap` | Install/update base tools and configs, no AI installers |
+| `make bootstrap-ai` | Add/update selected AI tools and shared agent configs after base bootstrap |
+| `make stow-base` | Link base configs only, excluding agent helper scripts |
+| `make check-bootstrap` | Check isolation of the two bootstrap phases |
 | `make install` | Symlink all stow packages |
 | `make stow` | Symlink stow packages (skips opencode/claudecode when the tool is not installed) |
 | `make restow` | Update symlinks (unstow + stow) |
@@ -96,7 +103,7 @@ Task-access contract: the fleet's per-role CLI-only verb map lives at [`tests/fi
 (per-package stow forms such as `make stow-shell`, the sync and readopt
 targets, and each test suite); this table keeps only the highlights.
 
-**Container Usage:** The Docker setup provides a clean development environment with all tools pre-installed. Run `make build` once, then `make run` to get a containerized shell with your configs mounted.
+**Container Usage:** Run `make build` and `make run` for the base image. Use `make build-ai` and `make run-ai` for the separate AI-enabled image. pi remains host-only.
 
 ## Packages
 
@@ -109,11 +116,11 @@ targets, and each test suite); this table keeps only the highlights.
 | `claudecode` | `~/.claude/` | Claude Code settings, the shared AGENTS.md link (CLAUDE.md -> ~/.pi/agent/AGENTS.md), and skills link; stowed only when `claude` is installed |
 | `agents` | `~/.agents/skills/` | Shared agent skills (used by opencode, Claude Code, pi) |
 
-The tracked `claudecode/.claude/CLAUDE.md` link resolves relative to the in-package location, so the checkout must sit exactly two directory levels below `$HOME` (as `~/dev/.dotfiles` does); once the pi side is deployed, `make stow-claudecode` fails its post-stow check at any other depth. Bootstrap stows Claude Code before the pi step creates `~/.pi/agent`, so on a fresh machine the check skips until pi deploys, and `make test-links` is the backstop.
+The tracked `claudecode/.claude/CLAUDE.md` link resolves relative to the in-package location, so the checkout must sit exactly two directory levels below `$HOME` (as `~/dev/.dotfiles` does); once the pi side is deployed, `make stow-claudecode` fails its post-stow check at any other depth. The AI bootstrap deploys Claude Code after the pi step when both are selected. If pi is not present, `make test-links` remains the backstop.
 
 ## Bootstrap
 
-The `bootstrap/setup.sh` script sets up a complete development environment:
+`make bootstrap` runs `bootstrap/setup.sh` in base mode. It installs the following without prompting for or installing any agent:
 
 - System packages (git, curl, zsh, ripgrep, etc.)
 - oh-my-zsh with plugins (syntax highlighting, autosuggestions, completions)
@@ -124,7 +131,11 @@ The `bootstrap/setup.sh` script sets up a complete development environment:
 - NeoVim (latest version via AppImage)
 - NeoVim configuration from [ThoDHa/nvim](https://github.com/ThoDHa/nvim)
 - NVM with Node.js LTS
-- eza, Docker, and optional OpenCode / Claude Code installs
+- eza and Docker
+
+`make bootstrap-ai` runs the same script with `--ai`, installing only the optional agent layer. Run it after the base setup. It offers:
+
+- OpenCode / Claude Code installs
   (the OpenCode install clones the context-manager plugin into
   `~/.config/opencode/opencode-context-manager/`)
 - optional pi coding agent (`@earendil-works/pi-coding-agent`) via npm
@@ -138,7 +149,7 @@ master, the latest installer URLs, the latest font release).
 OpenCode and Claude Code are optional: the script asks whether to install
 (or update) each one, and `make stow` only links their config packages when
 the tool is present (override with `FORCE_OPENCODE=1` / `FORCE_CLAUDECODE=1`).
-Non-interactive runs take the default answer for both prompts.
+Non-interactive AI runs select the tools by default. Regular bootstrap never prompts for agents and leaves previously installed AI tools and data alone. The existing full `make stow` / `make install` targets retain their historical behavior.
 
 pi is prompted with the other optional tools (`WANT_PI`) and is host-only:
 containers skip it.
@@ -146,7 +157,7 @@ containers skip it.
 **pi (coding agent):**
 - Needs Node >= 22.19 (the NVM step above satisfies it); npm installs
   land in the active Node version's bin, so after switching Node
-  versions, re-run bootstrap or install with
+  versions, re-run `make bootstrap-ai` or install with
   `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`
 - The config repo ignores everything until allowlisted (whitelist
   `.gitignore`), and a pre-commit guard (`core.hooksPath .githooks`,
@@ -160,7 +171,9 @@ containers skip it.
   [the pi.dev feed](https://pi.dev/api/latest-version) and reinstall
   pinned to the feed version
 
-The script is idempotent: safe to run multiple times.
+Both phases can be run multiple times. Preview their step lists without installing anything with `./bootstrap/setup.sh --plan` and `./bootstrap/setup.sh --ai --plan`.
+
+The base phase clones the separate Neovim configuration unchanged; its existing OpenCode plugin must be gated or removed in that repository for an entirely AI-free editor.
 
 ## Reference Templates
 
@@ -169,7 +182,7 @@ The `reference/` directory contains configuration templates that you copy to pro
 **Project Templates:**
 ```bash
 # Copy markdownlint config to a project
-cp ~/dotfiles/reference/markdownlint.json ~/my-project/.markdownlint.json
+cp ~/dev/.dotfiles/reference/markdownlint.json ~/my-project/.markdownlint.json
 ```
 
 ## Windows Configuration

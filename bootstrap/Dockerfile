@@ -23,9 +23,11 @@ COPY agents/ agents/
 COPY opencode/ opencode/
 COPY claudecode/ claudecode/
 
-# Run full bootstrap, then clean apt cache (bootstrap leaves apt state behind)
+ARG WITH_AI=0
+# Run base bootstrap; AI is an explicit build argument.
 # SKIP_CHSH=1: setup.sh skips chsh inside a container
 RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh \
+    && if [ "$WITH_AI" = "1" ]; then DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh --ai; fi \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && git config --global --add safe.directory '*'

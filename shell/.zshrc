@@ -146,17 +146,6 @@ elif command -v xclip &> /dev/null; then
 else
     CLIP_CMD='cat > /dev/null'
 fi
-# Launch the TUI in auto mode by default; subcommands pass through untouched.
-# Flag-first invocations are assumed root-flag-shaped (v2 root no longer carries -m/--agent); only an exact --auto token suppresses the prepend, one inside an argument value does not.
-opencode() {
-    if [[ $# -eq 0 || $1 == -* ]] && (( ${argv[(Ie)--auto]} == 0 )); then
-        command opencode --auto "$@"
-    else
-        command opencode "$@"
-    fi
-}
-alias oc='opencode'
-
 # Modern ls replacement with eza
 if command -v eza &> /dev/null; then
     alias ls='eza'
@@ -243,14 +232,30 @@ for _key in ~/.ssh/id_rsa ~/.ssh/id_ed25519; do
 done
 unset _key
 
-# opencode
-# Rules load via opencode.json instructions; block ~/.claude/CLAUDE.md and
-# skills so the same content isn't injected into context twice.
-export OPENCODE_DISABLE_CLAUDE_CODE=1
-export PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH
-export KUBECONFIG=$HOME/.kube/config
-export PI_CODING_AGENT_SESSION_DIR="$HOME/.local/share/pi/sessions"
-# tasks CLI claim owner: one stable identity per interactive shell; the
-# :- guard keeps an inherited or user-set value so nested shells and
-# agent children stay attributed to the origin session.
-export TASKS_SESSION="${TASKS_SESSION:-$(hostname -s 2>/dev/null || hostname)-$$}"
+export PATH="$HOME/.local/bin:$PATH"
+export KUBECONFIG="$HOME/.kube/config"
+
+# Agent-specific shell settings are enabled only when the corresponding
+# agent or helper is installed, not on a fresh base-only machine.
+if [[ -x "$HOME/.opencode/bin/opencode" ]]; then
+    export PATH="$HOME/.opencode/bin:$PATH"
+fi
+if (( $+commands[opencode] )); then
+    # Launch the TUI in auto mode by default; subcommands pass through untouched.
+    # Flag-first invocations are assumed root-flag-shaped (v2 root no longer carries -m/--agent); only an exact --auto token suppresses the prepend, one inside an argument value does not.
+    opencode() {
+        if [[ $# -eq 0 || $1 == -* ]] && (( ${argv[(Ie)--auto]} == 0 )); then
+            command opencode --auto "$@"
+        else
+            command opencode "$@"
+        fi
+    }
+    alias oc='opencode'
+    export OPENCODE_DISABLE_CLAUDE_CODE=1
+fi
+if (( $+commands[pi] )); then
+    export PI_CODING_AGENT_SESSION_DIR="$HOME/.local/share/pi/sessions"
+fi
+if [[ -x "$HOME/.local/bin/tasks" ]]; then
+    export TASKS_SESSION="${TASKS_SESSION:-$(hostname -s 2>/dev/null || hostname)-$}"
+fi

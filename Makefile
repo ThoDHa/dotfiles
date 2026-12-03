@@ -9,6 +9,8 @@ TASKS_STORE := /home/khave/dev/tasks
 
 # Stow packages (Linux dotfiles)
 STOW_PACKAGES_ALL := shell tmux isort agents opencode claudecode
+BASE_PACKAGES := shell tmux isort
+BASE_IGNORE := --ignore='(^|/)(oc-continue|pi-continue|task-metrics|tasks)$'
 STOW_TARGET   := $(HOME)
 
 # Optional tool packages are stowed only when the tool is installed. If PATH
@@ -45,6 +47,7 @@ PI_AGENTS_GENERATOR := $(CURDIR)/pi/generate-pi-agents.sh
 AGENTS_MD_GENERATOR := $(CURDIR)/pi/generate-agents-md.sh
 
 .PHONY: all stow unstow restow dry-run install uninstall run build help bootstrap verify
+.PHONY: bootstrap-ai stow-base stow-ai clean-stow-base clean-stow-base-shell restow-base-shell build-ai run-ai check-bootstrap
 .PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
 .PHONY: stow-claudecode sync-pi-agents test-pi-agents pin-manager-body sync-agents-md test-agents-md
 
@@ -86,6 +89,27 @@ PI_SYNC_TAIL := pi_sync_run
 else
 PI_SYNC_TAIL := pi_sync_skip
 endif
+
+# Base bootstrap never cleans or deploys AI configs.
+stow-base:
+	$(call stow_all,$(BASE_PACKAGES),--no-folding $(BASE_IGNORE),Stow)
+
+restow-base-shell:
+	stow -v --no-folding -R $(BASE_IGNORE) -t $(STOW_TARGET) shell
+
+clean-stow-base-shell:
+	@rm -f "$(STOW_TARGET)/.zshrc"
+
+clean-stow-base: clean-stow-base-shell
+	@rm -f "$(STOW_TARGET)/.tmux.conf" \
+		"$(STOW_TARGET)/.local/bin/tmux-sessionizer" \
+		"$(STOW_TARGET)/.local/bin/tmux-windowizer" \
+		"$(STOW_TARGET)/.config/isort/config.toml"
+
+# AI bootstrap deploys shared helpers and skills; Claude Code is stowed
+# after installation. OpenCode config is pre-stowed for its migration.
+stow-ai:
+	$(call stow_all,shell agents $(if $(filter 1,$(FORCE_OPENCODE)),opencode),--no-folding,Stow)
 
 # Stow all applicable packages to home directory
 stow:
@@ -242,9 +266,15 @@ sync-agents-md:
 	@$(AGENTS_MD_GENERATOR)
 	@echo "Done! pi now shares opencode configuration."
 
-# Full bootstrap - install/update all dev tools
+# Base bootstrap; AI setup is a separate, additive phase.
 bootstrap:
 	@./bootstrap/setup.sh
+
+bootstrap-ai:
+	@./bootstrap/setup.sh --ai
+
+check-bootstrap:
+	@bash tests/bootstrap/test-split.sh
 
 # Aliases
 install: stow
@@ -255,7 +285,13 @@ run:
 	docker run -it --rm -v .:/root/$(CURRENT_DIR) -w /root/$(CURRENT_DIR) $(CONTAINER):latest
 
 build:
-	docker build -t $(CONTAINER) --no-cache -f bootstrap/Dockerfile .
+	docker build -t $(CONTAINER):latest --no-cache -f bootstrap/Dockerfile .
+
+build-ai:
+	docker build -t $(CONTAINER):ai --build-arg WITH_AI=1 --no-cache -f bootstrap/Dockerfile .
+
+run-ai:
+	docker run -it --rm -v .:/root/$(CURRENT_DIR) -w /root/$(CURRENT_DIR) $(CONTAINER):ai
 
 # Designated scratch for verifier dispatches: the only host path a verify
 # container may write. Unique per make invocation so concurrent verifier
@@ -603,7 +639,10 @@ help:
 	@echo ""
 	@echo "Setup Commands:"
 	@echo "  make install     - Symlink all configs"
-	@echo "  make bootstrap   - Full dev environment setup (tools + configs)"
+	@echo "  make bootstrap   - Base development environment (no AI installs)"
+	@echo "  make bootstrap-ai - Add/update AI tools and configs"
+	@echo "  make stow-base   - Link only base configs"
+	@echo "  make check-bootstrap - Check bootstrap phase isolation"
 	@echo "  make uninstall   - Remove all symlinks"
 	@echo ""
 	@echo "Stow Commands:"
@@ -650,3 +689,5 @@ help:
 	@echo "Docker Commands:"
 	@echo "  make build       - Build the dev container"
 	@echo "  make run         - Run the dev container"
+	@echo "  make build-ai    - Build a separate AI-enabled dev container"
+	@echo "  make run-ai      - Run the AI-enabled dev container"
