@@ -13,12 +13,3 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run corpus lint
         run: make lint-corpus
-
-  test:
-    name: Tasks suite
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run tasks test suite
-        run: make test-tasks

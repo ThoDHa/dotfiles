@@ -1,6 +1,12 @@
 CURRENT_DIR := $(notdir $(CURDIR))
 CONTAINER   := base_dev
 
+# The tasks store repo: the real tasks CLI, harness, and suites live there
+# since MOVE-3-1; the repo-side entries are relative symlinks pointing at
+# this fixed deployment path, and the container verify mounts it read-only
+# so those links resolve in-container.
+TASKS_STORE := /home/khave/dev/tasks
+
 # Stow packages (Linux dotfiles)
 STOW_PACKAGES_ALL := shell tmux isort agents opencode claudecode
 STOW_TARGET   := $(HOME)
@@ -39,7 +45,7 @@ PI_AGENTS_GENERATOR := $(CURDIR)/pi/generate-pi-agents.sh
 AGENTS_MD_GENERATOR := $(CURDIR)/pi/generate-agents-md.sh
 
 .PHONY: all stow unstow restow dry-run install uninstall run build help bootstrap verify
-.PHONY: clean-stow readopt test test-links test-rules test-tasks test-tasks-hazard test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
+.PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
 .PHONY: stow-claudecode sync-pi-agents test-pi-agents pin-manager-body sync-agents-md test-agents-md
 
 # Default target
@@ -286,7 +292,7 @@ endif
 verify:
 	@mkdir -p $(FLEET_VERIFY_SCRATCH)
 	@echo "Running the container verification suite (repo read-only, network off)..."
-	docker run --rm --network none -v $(CURDIR):/root/dotfiles:ro $(DOCKER_WORKTREE_GIT_MOUNT) -v $(FLEET_VERIFY_SCRATCH):/scratch -e TMPDIR=/scratch -w /root/dotfiles $(CONTAINER):latest sh -c 'make verify-inner; rc=$$?; rm -rf /scratch/* /scratch/.[!.]* /scratch/..?* 2>/dev/null; exit $$rc'; status=$$?; rmdir $(FLEET_VERIFY_SCRATCH) 2>/dev/null; exit $$status
+	docker run --rm --network none -v $(CURDIR):/root/dotfiles:ro -v $(TASKS_STORE):/root/tasks:ro $(DOCKER_WORKTREE_GIT_MOUNT) -v $(FLEET_VERIFY_SCRATCH):/scratch -e TMPDIR=/scratch -w /root/dotfiles $(CONTAINER):latest sh -c 'make verify-inner; rc=$$?; rm -rf /scratch/* /scratch/.[!.]* /scratch/..?* 2>/dev/null; exit $$rc'; status=$$?; rmdir $(FLEET_VERIFY_SCRATCH) 2>/dev/null; exit $$status
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 
@@ -349,7 +355,7 @@ endef
 CORPUS_GATES := lint-corpus test-agents-md test-pi-agents
 
 # Test deployment completeness, symlinks, and opencode rules loading
-test: lint-corpus test-gate-wiring test-smoke test-links test-rules test-tasks test-tasks-hazard test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+test: lint-corpus test-gate-wiring test-smoke test-links test-rules test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "All tests passed!"
 
@@ -367,7 +373,7 @@ check: test
 # exit code can mask an individual suite failure (the coding standards'
 # Test Suite Invocation rule).
 verify-inner: export ISOLATION_ALLOW_DEGRADED := 1
-verify-inner: lint-corpus test-gate-wiring test-smoke test-tasks test-tasks-hazard test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+verify-inner: lint-corpus test-gate-wiring test-smoke test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "Container verification suite passed!"
 
@@ -474,17 +480,9 @@ test-smoke: $(CORPUS_GATES)
 	@echo "Testing the smoke harness instrument..."
 	@bash tests/smoke/run-smoke.sh --validate
 
-# Test the tasks board tool (render, atomic claim, lane placement)
-test-tasks: $(CORPUS_GATES)
-	@echo "Testing tasks board tool..."
-	@bash tests/tasks/test-tasks.sh
-
-# Characterization suite for the tasks CLI parser's heading-delimiter
-# hazard (FM-1..FM-12): reproduced-pins document current corruption and
-# flip only with the parser-fix follow-up; safe-pins must stay green.
-test-tasks-hazard: $(CORPUS_GATES)
-	@echo "Testing tasks CLI parser hazard pins..."
-	@bash tests/tasks/test-tasks-hazard.sh
+# The tasks board tool suites live in the tasks store since MOVE-3-1;
+# their gates are that repo's Makefile targets, and the dotfiles-side
+# binary and harness resolve through the repo-side relative symlinks.
 
 # Task-access drift check (ORCH-4-9-1, Tier A): green on the empty
 # migrated-surfaces list at landing, red on every planted failure fixture;
@@ -636,8 +634,6 @@ help:
 	@echo "  make verify      - Container verification suite (verifier dispatches)"
 	@echo "  make test-links  - Verify stow deployment completeness and symlinks"
 	@echo "  make test-rules  - Verify opencode loads all rules files"
-	@echo "  make test-tasks  - Verify the tasks board tool"
-	@echo "  make test-tasks-hazard - Verify the tasks CLI parser hazard pins (FM-1..FM-12)"
 	@echo "  make test-oc-continue - Verify the oc-continue runner"
 	@echo "  make test-pi-continue - Verify the pi-continue runner (quota-riding supervisor)"
 	@echo "  make test-agents-md - Verify ~/.pi/agent/AGENTS.md matches a fresh generation of the opencode rules"
