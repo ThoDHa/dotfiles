@@ -9,7 +9,11 @@
 # path lands and the exception is removed.
 #
 # Format: one repo-relative path per line; blank lines and # comments are
-# ignored. A listed path that does not exist is itself a finding. A
+# ignored. A listed path that does not exist is itself a finding. A listed
+# path may be a repo-side relative symlink into the tasks store (the
+# task-files skill is, since its MOVE-3-2 import): drift-check resolves
+# such surfaces at the main tree, where the link resolves, and scans the
+# store bytes through it. A
 # permission-map-bearing surface (a charter or agent file with a YAML
 # frontmatter permission stanza) is listed as `<path> @<role>`: its
 # frontmatter is machine data and is map-diffed against

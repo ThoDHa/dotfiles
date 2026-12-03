@@ -8,7 +8,12 @@ entry counts beside them for a quick sanity check. Paths are repository
 relative. This manifest does not list itself: it is the measurement, not
 part of the corpus it measures.
 
-## Skills (agents/.agents/skills/, 7)
+The task-files skill moved to the tasks store (skills/task-files/SKILL.md,
+imported there in MOVE-3-2): the repo path is a store symlink and the
+skill's line budget is enforced by the store's check-skill-budget, so it
+is no longer a corpus surface here.
+
+## Skills (agents/.agents/skills/, 6)
 
 agents/.agents/skills/browser-testing/SKILL.md
 agents/.agents/skills/debugging/SKILL.md
@@ -16,7 +21,6 @@ agents/.agents/skills/delegation/SKILL.md
 agents/.agents/skills/documentation-standards/SKILL.md
 agents/.agents/skills/git-protocol/SKILL.md
 agents/.agents/skills/simplify-review/SKILL.md
-agents/.agents/skills/task-files/SKILL.md
 
 ## Fleet agents (opencode/.config/opencode/agents/, 7)
 

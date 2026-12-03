@@ -375,6 +375,10 @@ check: test
 verify-inner: export ISOLATION_ALLOW_DEGRADED := 1
 verify-inner: lint-corpus test-gate-wiring test-smoke test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
+	@echo "Running the tasks-store suites through the container mount..."
+	@bash /root/tasks/tests/tasks/test-tasks.sh
+	@bash /root/tasks/tests/tasks/test-tasks-hazard.sh
+	@echo ""
 	@echo "Container verification suite passed!"
 
 # Test deployment completeness and that all expected symlinks exist
@@ -483,6 +487,10 @@ test-smoke: $(CORPUS_GATES)
 # The tasks board tool suites live in the tasks store since MOVE-3-1;
 # their gates are that repo's Makefile targets, and the dotfiles-side
 # binary and harness resolve through the repo-side relative symlinks.
+# Those links resolve only at the main checkout (the depths are
+# main-tree-relative), so from a linked worktree the repo paths dangle
+# by design and the store-side verification runs from the main tree or
+# in-container through the verify store mount.
 
 # Task-access drift check (ORCH-4-9-1, Tier A): green on the empty
 # migrated-surfaces list at landing, red on every planted failure fixture;

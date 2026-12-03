@@ -52,16 +52,20 @@ MIGRATION_COMMITS=(
 	ac56b7a  # feat: migrate the authoritative skill homes to CLI-only access
 	4d52cd9  # feat: add the task-access verb map and migration harness
 )
-# The reverted Makefile's suite list, cross-checked against the scratch
-# tree's own `test:` recipe below before any suite runs.
-EXPECTED_SUITES=(lint-corpus test-smoke test-links test-rules test-tasks test-tasks-hazard test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi-extensions test-pi)
+# The proof's suite list for the reverted tree, cross-checked against the
+# scratch tree's own `test:` recipe below before any suite runs. The live
+# tree no longer carries the two tasks-CLI gates (they moved to the tasks
+# store's Makefile in the store import); REVERTED_MOVED_SUITES records
+# that at the reverted era they still lived here, so the scratch tree
+# keeps running them and the recipe comparison stays exact.
+EXPECTED_SUITES=(lint-corpus test-smoke test-links test-rules test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi-extensions test-pi)
+REVERTED_MOVED_SUITES=(test-tasks test-tasks-hazard)
 # Host-deployment suites (the verify-inner comment reserves them to the
 # host): they check the host's stow deployment structure, a property of
 # the host that the migration commits never touch, so they run against
 # the real HOME while every content-comparing suite runs against the
 # scratch HOME deployed from the reverted tree.
 REAL_HOME_SUITES=(test-links test-rules)
-ESCAPE_HATCH_DOC="$REPO_ROOT/agents/.agents/skills/task-files/SKILL.md"
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/orch4-9-4-rollback.XXXXXX")"
 RESULTS_FILE="$SCRATCH/rollback-proof-results.txt"
@@ -81,6 +85,11 @@ die() { printf 'rollback-proof: %s\n' "$1" | tee -a "$RESULTS_FILE" >&2; exit 1;
 MAIN_TREE="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 MAIN_TREE="${MAIN_TREE%/.git}"
 [[ -d "$MAIN_TREE" ]] || die "cannot resolve the main tree from $REPO_ROOT"
+# The task-files skill now lives in the tasks store; the repo path is a
+# relative symlink that resolves only at the main tree, so the pinned
+# wording is read through the main tree's link into the store from any
+# checkout (worktree included).
+ESCAPE_HATCH_DOC="$MAIN_TREE/agents/.agents/skills/task-files/SKILL.md"
 
 # The live board lives in the central store; the legacy local .tasks/
 # path is retired and never resolves (the CLI's chain stands alone, and
@@ -316,17 +325,21 @@ for target in sync-agents-md sync-pi-agents sync-pi-extensions; do
 	fi
 done
 
-echo "== $(( ${#EXPECTED_SUITES[@]} - ${#REAL_HOME_SUITES[@]} )) content suites on the reverted state plus ${#REAL_HOME_SUITES[@]} host-deployment checks =="
+echo "== $(( ${#EXPECTED_SUITES[@]} + ${#REVERTED_MOVED_SUITES[@]} - ${#REAL_HOME_SUITES[@]} )) content suites on the reverted state plus ${#REAL_HOME_SUITES[@]} host-deployment checks =="
 # Cross-check the reverted Makefile's own `test:` recipe against the
-# expected list, then run each suite as its own gated invocation.
+# expected list (the proof's suites plus the reverted era's store-moved
+# gates), then run each suite as its own gated invocation.
 targets_line="$(awk '/^test:/{print; exit}' "$SCRATCH/repo/Makefile" | sed 's/^test:[ \t]*//')"
-suites_expected="${EXPECTED_SUITES[0]} ${EXPECTED_SUITES[*]:1}"
+suites_expected="${EXPECTED_SUITES[0]} ${EXPECTED_SUITES[1]} ${EXPECTED_SUITES[2]} ${EXPECTED_SUITES[3]} ${REVERTED_MOVED_SUITES[*]} ${EXPECTED_SUITES[*]:4}"
+# The splice places the moved gates at their reverted-era position in the
+# recipe's suite order (after test-rules, before test-task-metrics); the
+# comparison stays an exact full-string match against the recipe.
 if [[ "$targets_line" == "$suites_expected" ]]; then
 	ok "reverted Makefile's test list matches the expected suite set"
 else
 	bad "reverted Makefile's test list matches the expected suite set (got [$targets_line])"
 fi
-for suite in "${EXPECTED_SUITES[@]}"; do
+for suite in "${EXPECTED_SUITES[@]}" "${REVERTED_MOVED_SUITES[@]}"; do
 	suite_home="$HOME"
 	label="make $suite green on the reverted state"
 	for host_suite in "${REAL_HOME_SUITES[@]}"; do
@@ -364,7 +377,9 @@ export_records="$SCRATCH/rollback-export.jsonl"
 # board cites are unreachable there regardless of data integrity. The
 # export check is a full-board readability proof: exit 0 with a non-empty
 # record set shows the rolled-back CLI reads every task file and report
-# without error; byte-exact reconstruction stays test-tasks.sh's coverage.
+# without error; byte-exact reconstruction stays the tasks store's
+# tests/tasks/test-tasks.sh coverage (the suite moved there in the store
+# import, and the scratch tree's own copy covers the reverted era).
 if TASKS_DIR="$SCRATCH/board-repo/.tasks" "$rollback_tasks" export --format jsonl --include-reports > "$export_records" 2> "$SCRATCH/export.err" && [[ -s "$export_records" ]]; then
 	ok "rolled-back CLI export completes over the full board ($(wc -l < "$export_records") records, exit 0)"
 else
