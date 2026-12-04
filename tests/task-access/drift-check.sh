@@ -70,19 +70,6 @@ SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LIST_FILE="$SCRIPT_ROOT/tests/fixtures/task-access/migrated-surfaces.txt"
 SCAN_ROOT="$SCRIPT_ROOT"
 
-# Store-symlinked surfaces: a listed path may be a repo-side relative
-# symlink into the tasks store (the task-files skill, since its MOVE-3-2
-# import), and that link resolves only at the main tree. A run from a
-# linked worktree falls back to the main tree's copy of the same link and
-# scans the store bytes through it; runs from the main tree read through
-# the resolving link directly. Real files are read from the scan root
-# unchanged, so failure-fixture runs against a --root temp tree are
-# unaffected. The main tree is the git common dir of this checkout's
-# repository, empty when git cannot provide one (then only real files
-# scan).
-MAIN_TREE="$(git -C "$SCRIPT_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-MAIN_TREE="${MAIN_TREE%/.git}"
-
 usage_error() {
 	printf 'usage: drift-check.sh [--list FILE] [--root DIR]\n' >&2
 	exit 2
@@ -192,12 +179,6 @@ for entry in "${surfaces[@]}"; do
 		rel="${BASH_REMATCH[1]}"; role="${BASH_REMATCH[2]}"
 	fi
 	path="$SCAN_ROOT/$rel"
-	# The main-tree fallback applies only on the default scan root: an
-	# explicit --root (the failure-fixture mechanism) must never have a
-	# planted symlink silently rescued by the real repo's resolving copy.
-	if [[ "$SCAN_ROOT" == "$SCRIPT_ROOT" && ! -f "$path" && -L "$path" && -n "$MAIN_TREE" && -f "$MAIN_TREE/$rel" ]]; then
-		path="$MAIN_TREE/$rel"
-	fi
 	if [[ ! -f "$path" ]]; then
 		finding "$rel" "?" "P0" "listed-file-missing" "no file at $path"
 		continue

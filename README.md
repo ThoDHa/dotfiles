@@ -64,7 +64,7 @@ dotfiles/
 │       ├── documentation-standards/SKILL.md
 │       ├── git-protocol/SKILL.md
 │       ├── simplify-review/SKILL.md
-│       └── task-files/SKILL.md    # -> the tasks store's skills/task-files/SKILL.md (relative symlink)
+│       └── task-files/SKILL.md
 ├── bootstrap/          # Setup scripts (not stowed)
 │   ├── setup.sh        # Desktop (Debian/Ubuntu) bootstrap
 │   ├── patches/        # tmux source patches applied by setup.sh
@@ -83,11 +83,7 @@ dotfiles/
 └── README.md
 ```
 
-Task-access contract: the fleet's per-role CLI-only verb map lives in the
-tasks store at docs/task-access/verb-map.md (its executable form alongside
-it as role-verbs.sh); the repo paths tests/fixtures/task-access/verb-map.md
-and role-verbs.sh are relative symlinks into the store, resolving at the
-main checkout.
+Task-access contract: the fleet's per-role CLI-only verb map lives at [`tests/fixtures/task-access/verb-map.md`](tests/fixtures/task-access/verb-map.md).
 
 ## Commands
 
