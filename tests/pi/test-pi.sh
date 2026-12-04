@@ -210,7 +210,7 @@ assert_eq "installed-version parser keeps only the leading token" "2.0.0" "$(run
 echo "== .zshrc: session-dir export =="
 zshrc="$(cat "$ZSHRC")"
 assert_eq "zshrc carries exactly one pi export" "1" "$(grep -cF 'PI_CODING_AGENT_SESSION_DIR' "$ZSHRC")"
-assert_contains "the pi export pins the session dir under ~/.local/share" "$zshrc" \
+assert_contains "the pi export pins the session dir under ~/.local/share when pi is available" "$zshrc" \
 	'export PI_CODING_AGENT_SESSION_DIR="$HOME/.local/share/pi/sessions"'
 
 echo "== upstream-vendor isolation =="

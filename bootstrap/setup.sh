@@ -1,17 +1,30 @@
 #!/bin/bash
 #
-# Complete development environment setup
+# Base development environment setup, with an opt-in AI phase
 # Idempotent — safe to run multiple times from any directory.
 #
 # Usage:
 #   ./bootstrap/setup.sh
 #   make bootstrap
+#   make bootstrap-ai
+#   ./bootstrap/setup.sh [--ai] [--plan]
 #
 
 # Fail loudly on unset variables and failed pipelines. -e is safe at top
 # level: run_step runs each step in an if-guarded subshell with its own
 # `set -e`, so one failed step is reported and the remaining steps still run.
 set -euo pipefail
+
+BOOTSTRAP_MODE=base
+BOOTSTRAP_PLAN=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ai) BOOTSTRAP_MODE=ai ;;
+        --plan) BOOTSTRAP_PLAN=1 ;;
+        *) echo "Usage: $0 [--ai] [--plan]" >&2; exit 2 ;;
+    esac
+    shift
+done
 
 # ── Resolve dotfiles root regardless of call site ─────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,6 +48,10 @@ FAILED_STEPS=()
 run_step() {
     local label="$1"
     local fn="$2"
+    if [ "$BOOTSTRAP_PLAN" = "1" ]; then
+        printf 'PLAN: %s\n' "$label"
+        return 0
+    fi
     print_step "$label"
     if ( set -e; "$fn" ); then
         print_success "$label"
@@ -45,9 +62,14 @@ run_step() {
 }
 
 # ── Session PATH ──────────────────────────────────────────────────────────────
-export PATH="$HOME/.fzf/bin:$HOME/.opencode/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.fzf/bin:$HOME/.local/bin:$PATH"
+if [ "$BOOTSTRAP_MODE" = ai ]; then
+    export PATH="$HOME/.opencode/bin:$PATH"
+fi
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"   # load NVM if already installed
+if [ "$BOOTSTRAP_PLAN" = "0" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
+    \. "$NVM_DIR/nvm.sh"
+fi
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
@@ -56,7 +78,7 @@ export NVM_DIR="$HOME/.nvm"
 prompt_yes_no() {
     local question="$1" default="${2:-y}" hint answer
     [ "$default" = "y" ] && hint="[Y/n]" || hint="[y/N]"
-    if [ ! -t 0 ]; then
+    if [ "$BOOTSTRAP_PLAN" = "1" ] || [ ! -t 0 ]; then
         echo "  $question $hint — non-interactive, using default"
         [ "$default" = "y" ] && return 0 || return 1
     fi
@@ -178,11 +200,14 @@ step_stow() {
     fi
 
     echo "  Stowing dotfiles packages..."
-    make -C "$DOTFILES_DIR" clean-stow
+    make -C "$DOTFILES_DIR" clean-stow-base
+    make -C "$DOTFILES_DIR" stow-base
+}
+
+step_ai_stow() {
     local force_flags=()
     [ "$WANT_OPENCODE" = "1" ] && force_flags+=(FORCE_OPENCODE=1)
-    [ "$WANT_CLAUDE"   = "1" ] && force_flags+=(FORCE_CLAUDECODE=1)
-    make -C "$DOTFILES_DIR" stow "${force_flags[@]}"
+    make -C "$DOTFILES_DIR" stow-ai "${force_flags[@]}"
 }
 
 step_system_packages() {
@@ -233,9 +258,9 @@ step_zsh() {
     done
 
     # oh-my-zsh --unattended replaces ~/.zshrc with a real file; delegate
-    # removal to clean-stow (the single authoritative place) before restowing.
-    make -C "$DOTFILES_DIR" clean-stow
-    make -C "$DOTFILES_DIR" restow-shell
+    # removal to the base-only cleanup before restowing.
+    make -C "$DOTFILES_DIR" clean-stow-base-shell
+    make -C "$DOTFILES_DIR" restow-base-shell
 
     # SKIP_CHSH=1 (set by the Docker build) opts out: chsh does not work
     # inside a container.
@@ -593,6 +618,12 @@ step_pi() {
     git -C "$pi_agent" config core.hooksPath .githooks
 }
 
+step_sync_pi() {
+    if [ -e "$HOME/.pi/agent/.git" ]; then
+        make -C "$DOTFILES_DIR" sync-pi-agents sync-agents-md
+    fi
+}
+
 # Clone the context-manager plugin directly into the opencode config dir,
 # where cli.json's plugins entry references the TUI plugin file (the step's
 # own existence check below verifies the clone landed it). Floating on
@@ -651,19 +682,22 @@ step_verify() {
     local missing=()
 
     echo "  Tools:"
-    for tool in "${tools[@]}"; do
-        if command -v "$tool" &>/dev/null; then
-            echo "    ✓ $tool"
-        else
-            echo "    ✗ $tool — NOT FOUND"
-            missing+=("$tool")
-        fi
-    done
+    if [ "$BOOTSTRAP_MODE" = base ]; then
+        for tool in "${tools[@]}"; do
+            if command -v "$tool" &>/dev/null; then
+                echo "    ✓ $tool"
+            else
+                echo "    ✗ $tool — NOT FOUND"
+                missing+=("$tool")
+            fi
+        done
+    fi
     for tool in "${optional_tools[@]}"; do
         if command -v "$tool" &>/dev/null; then
             echo "    ✓ $tool"
         else
-            echo "    ○ $tool — not installed (optional, was not selected or install failed)"
+            echo "    ✗ $tool — selected but not installed"
+            missing+=("$tool")
         fi
     done
 
@@ -672,11 +706,15 @@ step_verify() {
     _check_link() { [ -L "$1" ] && echo "    ✓ $2" || { echo "    ✗ $2 — NOT A SYMLINK"; missing+=("$2"); }; }
     _check_file() { [ -f "$1" ] && echo "    ✓ $2" || { echo "    ✗ $2 — NOT FOUND";     missing+=("$2"); }; }
 
-    _check_dir  "$HOME/.config/nvim"           "nvim config"
-    _check_dir  "$HOME/.oh-my-zsh"             "oh-my-zsh"
-    _check_dir  "$HOME/.tmux/plugins/tpm"      "TPM"
-    _check_dir  "$HOME/.local/share/nvim/venv" "nvim python venv"
-    _check_link "$HOME/.zshrc"                 ".zshrc symlink"
+    if [ "$BOOTSTRAP_MODE" = base ]; then
+        _check_dir  "$HOME/.config/nvim"           "nvim config"
+        _check_dir  "$HOME/.oh-my-zsh"             "oh-my-zsh"
+        _check_dir  "$HOME/.tmux/plugins/tpm"      "TPM"
+        _check_dir  "$HOME/.local/share/nvim/venv" "nvim python venv"
+        _check_link "$HOME/.zshrc"                 ".zshrc symlink"
+        _check_link "$HOME/.tmux.conf" ".tmux.conf symlink"
+        _check_link "$HOME/.config/isort/config.toml" "isort config symlink"
+    fi
     if [ "$WANT_OPENCODE" = "1" ]; then
         _check_file "$HOME/.config/opencode/opencode-context-manager/plugin/context-manager.tui.tsx" "context-manager TUI plugin"
     fi
@@ -720,44 +758,64 @@ echo -e "${GREEN}║               Dev Environment Setup & Update               
 echo -e "${GREEN}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
-print_step "Optional tools"
-if command -v opencode &>/dev/null; then q="Update OpenCode?"; else q="Install OpenCode?"; fi
-if prompt_yes_no "$q"; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
-if command -v claude &>/dev/null; then q="Update Claude Code?"; else q="Install Claude Code?"; fi
-if prompt_yes_no "$q"; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
-# pi is host-only: SKIP_CHSH=1 (the container-build marker, see step_zsh)
-# forces it off instead of prompting.
-if [ "${SKIP_CHSH:-0}" = "1" ]; then
-    WANT_PI=0
+WANT_OPENCODE=0
+WANT_CLAUDE=0
+WANT_PI=0
+if [ "$BOOTSTRAP_MODE" = base ]; then
+    run_step "Stow dotfiles"          step_stow
+    run_step "System packages"        step_system_packages
+    run_step "NeoVim Python provider" step_nvim_python
+    run_step "Zsh + oh-my-zsh"       step_zsh
+    run_step "fzf"                    step_fzf
+    run_step "Tmux + TPM"            step_tmux
+    run_step "NVM + Node.js"         step_nvm
+
+    # Reload NVM in this shell so verification and later steps can use node/npm
+    if [ "$BOOTSTRAP_PLAN" = "0" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
+        \. "$NVM_DIR/nvm.sh"
+    fi
+
+    run_step "NeoVim"                 step_neovim
+    run_step "eza"                    step_eza
+    run_step "Docker" step_docker
 else
-    if command -v pi &>/dev/null; then q="Update pi?"; else q="Install pi?"; fi
-    if prompt_yes_no "$q"; then WANT_PI=1; else WANT_PI=0; fi
+    print_step "Optional tools"
+    if command -v opencode &>/dev/null; then q="Update OpenCode?"; else q="Install OpenCode?"; fi
+    if prompt_yes_no "$q"; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
+    if command -v claude &>/dev/null; then q="Update Claude Code?"; else q="Install Claude Code?"; fi
+    if prompt_yes_no "$q"; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
+    # pi is host-only: SKIP_CHSH=1 (the container-build marker, see step_zsh)
+    # forces it off instead of prompting.
+    if [ "${SKIP_CHSH:-0}" = "1" ]; then
+        WANT_PI=0
+    else
+        if command -v pi &>/dev/null; then q="Update pi?"; else q="Install pi?"; fi
+        if prompt_yes_no "$q"; then WANT_PI=1; else WANT_PI=0; fi
+    fi
+    echo ""
+    echo "  OpenCode:    $([ "$WANT_OPENCODE" = "1" ] && echo yes || echo no)"
+    echo "  Claude Code: $([ "$WANT_CLAUDE" = "1" ] && echo yes || echo no)"
+    echo "  pi:          $([ "$WANT_PI" = "1" ] && echo yes || echo no)"
+    echo ""
+
+    if [ "$BOOTSTRAP_PLAN" = "0" ]; then
+        for tool in git curl make stow; do
+            command -v "$tool" >/dev/null || { echo "Missing $tool; run make bootstrap first." >&2; exit 1; }
+        done
+        if [ "$WANT_PI" = "1" ]; then
+            command -v npm >/dev/null || { echo "Missing npm; run make bootstrap first." >&2; exit 1; }
+        fi
+    fi
+    if [ "$WANT_OPENCODE" = "1" ] || [ "$WANT_CLAUDE" = "1" ] || [ "$WANT_PI" = "1" ]; then
+        run_step "AI dotfiles" step_ai_stow
+    fi
+    if [ "$WANT_OPENCODE" = "1" ]; then run_step "OpenCode"           step_opencode; else echo "  Skipping OpenCode (not selected)"; fi
+    if [ "$WANT_OPENCODE" = "1" ]; then run_step "Context manager plugin" step_context_manager; else echo "  Skipping context manager plugin (OpenCode not selected)"; fi
+    if [ "$WANT_CLAUDE"   = "1" ]; then run_step "Claude Code"        step_claude;    else echo "  Skipping Claude Code (not selected)"; fi
+    if [ "$WANT_PI"       = "1" ]; then run_step "pi coding agent"    step_pi;        else echo "  Skipping pi coding agent (not selected)"; fi
+    if [ "$WANT_PI" = "1" ]; then run_step "pi config sync" step_sync_pi; fi
+    if [ "$WANT_CLAUDE" = "1" ]; then run_step "Claude Code config" step_claude_stow; fi
 fi
-echo ""
-echo "  OpenCode:    $([ "$WANT_OPENCODE" = "1" ] && echo yes || echo no)"
-echo "  Claude Code: $([ "$WANT_CLAUDE" = "1" ] && echo yes || echo no)"
-echo "  pi:          $([ "$WANT_PI" = "1" ] && echo yes || echo no)"
-echo ""
-
-run_step "Stow dotfiles"          step_stow
-run_step "System packages"        step_system_packages
-run_step "NeoVim Python provider" step_nvim_python
-run_step "Zsh + oh-my-zsh"       step_zsh
-run_step "fzf"                    step_fzf
-run_step "Tmux + TPM"            step_tmux
-run_step "NVM + Node.js"         step_nvm
-
-# Reload NVM in this shell so verification and later steps can use node/npm
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-
-run_step "NeoVim"                 step_neovim
-run_step "eza"                    step_eza
-if [ "$WANT_OPENCODE" = "1" ]; then run_step "OpenCode"           step_opencode; else echo "  Skipping OpenCode (not selected)"; fi
-if [ "$WANT_OPENCODE" = "1" ]; then run_step "Context manager plugin" step_context_manager; else echo "  Skipping context manager plugin (OpenCode not selected)"; fi
-if [ "$WANT_CLAUDE"   = "1" ]; then run_step "Claude Code"        step_claude;    else echo "  Skipping Claude Code (not selected)"; fi
-if [ "$WANT_CLAUDE"   = "1" ]; then run_step "Claude Code config" step_claude_stow; else echo "  Skipping Claude Code config (not selected)"; fi
-if [ "$WANT_PI"       = "1" ]; then run_step "pi coding agent"    step_pi;        else echo "  Skipping pi coding agent (not selected)"; fi
-run_step "Docker"                 step_docker
 run_step "Verification"           step_verify
 
 echo ""
@@ -780,11 +838,15 @@ fi
 
 echo ""
 echo "Next steps:"
-echo "  1. Restart your shell:         exec zsh"
-echo "  2. Open tmux and press:        prefix + I  (install plugins)"
-echo "  3. Open nvim:                  Lazy will auto-install plugins"
-echo "  4. Activate docker (if new):   newgrp docker  (or log out and back in)"
-[ "$WANT_PI" = "1" ] && echo "  5. Start pi:                   run 'pi' (config in ~/.pi/agent)"
+echo "  Restart your shell: exec zsh"
+if [ "$BOOTSTRAP_MODE" = base ]; then
+    echo "  Open tmux and press prefix + I to install plugins"
+    echo "  Open nvim to install its plugins"
+    echo "  Activate docker (if new): newgrp docker (or log out and back in)"
+    echo "  Optional agent setup: make bootstrap-ai"
+elif [ "$WANT_PI" = "1" ]; then
+    echo "  Start pi: pi (config in ~/.pi/agent)"
+fi
 echo ""
 
 [ ${#FAILED_STEPS[@]} -eq 0 ]
