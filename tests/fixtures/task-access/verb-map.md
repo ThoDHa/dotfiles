@@ -1,6 +1,6 @@
 # Task-Access Verb Map
 
-The durable contract migrating the seven fleet roles from direct `.tasks/` access to CLI-only access. Authored by ORCH-4-9-1, reconciled against the landed tasks CLI at base `1cd4fad` and re-reconciled at base `4a118d5` (the ORCH-4-4 surface is fully landed and the binary in `shell/.local/bin/tasks` is the ground truth). ORCH-4-9-2 (skill homes) and ORCH-4-9-3 (charters, staged) implement the deltas recorded here; ORCH-4-9-4 runs the representative executions. The executable form of the per-role command sets is `role-verbs.sh` beside this file: the replay suite expands exactly those commands against a seeded fixture board and proves them sufficient, and the Tier-B configs in `tier-b/` realize the target maps.
+The durable contract migrating the seven fleet roles from direct `.tasks/` access to CLI-only access. Authored by ORCH-4-9-1, reconciled against the landed tasks CLI at base `1cd4fad` and re-reconciled at base `4a118d5` (the ORCH-4-4 surface is fully landed and the binary in `agents/.local/bin/tasks` is the ground truth). ORCH-4-9-2 (skill homes) and ORCH-4-9-3 (charters, staged) implement the deltas recorded here; ORCH-4-9-4 runs the representative executions. The executable form of the per-role command sets is `role-verbs.sh` beside this file: the replay suite expands exactly those commands against a seeded fixture board and proves them sufficient, and the Tier-B configs in `tier-b/` realize the target maps.
 
 ## Landed CLI Ground Truth
 

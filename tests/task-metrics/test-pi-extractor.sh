@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests for the pi extractor (shell/.local/bin/task-metrics pi,
+# Tests for the pi extractor (agents/.local/bin/task-metrics pi,
 # ORCH-4-3-2): ledger-valid extraction from the hermetic synthetic pi
 # session store, per-record field fidelity against expected values,
 # degenerate forms (zero-output row, absent durationMs, zeroed
@@ -27,7 +27,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUITE_DIR="$REPO_ROOT/tests/task-metrics"
-EXTRACTOR="$REPO_ROOT/shell/.local/bin/task-metrics"
+EXTRACTOR="$REPO_ROOT/agents/.local/bin/task-metrics"
 VALIDATOR="$SUITE_DIR/validate-ledger.py"
 FIXTURES="$SUITE_DIR/fixtures/pi-store"
 SESSIONS="$FIXTURES/sessions"
