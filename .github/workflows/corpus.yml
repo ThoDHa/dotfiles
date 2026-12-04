@@ -13,3 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run corpus lint
         run: make lint-corpus
+
+      - name: Check bootstrap phase isolation
+        run: make check-bootstrap
