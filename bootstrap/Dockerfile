@@ -1,4 +1,4 @@
-FROM debian:stable
+FROM debian:stable AS base
 
 # DEBIAN_FRONTEND inline so it doesn't persist into runtime environment.
 # sudo and make are needed before setup.sh's own apt step: the first bootstrap
@@ -23,11 +23,10 @@ COPY agents/ agents/
 COPY opencode/ opencode/
 COPY claudecode/ claudecode/
 
-ARG WITH_AI=0
-# Run base bootstrap; AI is an explicit build argument.
-# SKIP_CHSH=1: setup.sh skips chsh inside a container
+# Run the base bootstrap; the green run leaves the completion stamp the
+# AI stage's gate consumes. SKIP_CHSH=1: setup.sh skips chsh inside a
+# container. Build exactly this stage with: docker build --target base.
 RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh \
-    && if [ "$WITH_AI" = "1" ]; then DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh --ai; fi \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && git config --global --add safe.directory '*'
@@ -35,3 +34,12 @@ RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh \
 # Dotfiles are mounted at runtime via: docker run -v .:/root/<dir> (see make run)
 ENV SHELL=/bin/zsh
 CMD ["/bin/zsh"]
+
+# The AI image is a second stage over the tagged base image, so the two
+# share layers and the base bootstrap runs exactly once; this stage's
+# only work is the AI phase, whose gate consumes the stamp the base
+# stage's green run left. Build it only through `make build-ai`, which
+# builds and tags the base image first.
+FROM base_dev:latest AS ai
+
+RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh --ai

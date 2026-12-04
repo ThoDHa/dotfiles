@@ -525,7 +525,7 @@ assert_contains "probe spec names the snapshot record carrier" "$probe" "ac12_sn
 assert_contains "probe spec names the ORCH-4-9 ordering rule" "$probe" "ORCH-4-9"
 
 echo "== oc extractor: hermetic fixture extraction =="
-EXTRACTOR="$REPO_ROOT/shell/.local/bin/task-metrics"
+EXTRACTOR="$REPO_ROOT/agents/.local/bin/task-metrics"
 FIXDB="$ROOT/oc-fixture.db"
 FIXLOG="$ROOT/oc-engine.log"
 EXTRACTED="$ROOT/oc-extracted.jsonl"

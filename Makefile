@@ -9,9 +9,35 @@ TASKS_STORE := /home/khave/dev/tasks
 
 # Stow packages (Linux dotfiles)
 STOW_PACKAGES_ALL := shell tmux isort agents opencode claudecode
-BASE_PACKAGES := shell tmux isort
-BASE_IGNORE := --ignore='(^|/)(oc-continue|pi-continue|task-metrics|tasks)$$'
 STOW_TARGET   := $(HOME)
+
+# ── Bootstrap phase declarations ─────────────────────────────────────────────
+# The authoritative bootstrap phase surfaces: what each phase deploys and
+# what each per-tool AI install runs. setup.sh and tests/bootstrap/
+# test-split.sh consume these through the print-% bridge below
+# (`make print-<NAME>`), so a declaration change moves behavior and its
+# pins together. Step sequencing inside setup.sh is deliberately not
+# declared here: the declarations own the phase surfaces, setup.sh owns
+# the interleaved step logic (NVM reloads, WANT_* selection).
+BASE_PACKAGES := shell tmux isort
+AI_PACKAGES := shell agents
+
+# Per-tool AI surfaces: the stow package carrying the tool's config, and
+# the setup.sh step functions each install target runs, in execution
+# order. install-opencode forces the opencode package into the AI stow;
+# claudecode stows after installation (step_claude_stow), inside the
+# step list like every other prerequisite.
+OPENCODE_PACKAGE := opencode
+CLAUDECODE_PACKAGE := claudecode
+TOOL_OPENCODE_STEPS := step_stow_opencode step_opencode step_context_manager
+TOOL_CLAUDE_STEPS := step_stow_claude step_claude step_claude_stow
+TOOL_PI_STEPS := step_stow_pi step_pi step_sync_pi
+
+# Print bridge: echo any variable's value to shell consumers
+# (`make print-BASE_PACKAGES`), the single channel setup.sh and the
+# split test read the declarations through.
+print-%:
+	@echo '$($*)'
 
 # Optional tool packages are stowed only when the tool is installed. If PATH
 # cannot resolve opencode but the canonical ~/.opencode/bin/opencode exists
@@ -47,7 +73,7 @@ PI_AGENTS_GENERATOR := $(CURDIR)/pi/generate-pi-agents.sh
 AGENTS_MD_GENERATOR := $(CURDIR)/pi/generate-agents-md.sh
 
 .PHONY: all stow unstow restow dry-run install uninstall run build help bootstrap verify
-.PHONY: bootstrap-ai stow-base stow-ai clean-stow-base clean-stow-base-shell restow-base-shell build-ai run-ai check-bootstrap
+.PHONY: bootstrap-ai stow-base stow-ai clean-stow-base clean-stow-base-shell restow-base-shell build-ai run-ai check-bootstrap install-opencode install-claude install-pi clean-stow-opencode
 .PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
 .PHONY: stow-claudecode sync-pi-agents test-pi-agents pin-manager-body sync-agents-md test-agents-md
 
@@ -90,12 +116,14 @@ else
 PI_SYNC_TAIL := pi_sync_skip
 endif
 
-# Base bootstrap never cleans or deploys AI configs.
+# Base bootstrap never cleans or deploys AI configs: the base boundary is
+# the package tree itself (BASE_PACKAGES are stowed whole, so an AI helper
+# living under a base package is a visible anomaly, not a filtered entry).
 stow-base:
-	$(call stow_all,$(BASE_PACKAGES),--no-folding $(BASE_IGNORE),Stow)
+	$(call stow_all,$(BASE_PACKAGES),--no-folding,Stow)
 
 restow-base-shell:
-	stow -v --no-folding -R $(BASE_IGNORE) -t $(STOW_TARGET) shell
+	stow -v --no-folding -R -t $(STOW_TARGET) shell
 
 clean-stow-base-shell:
 	@rm -f "$(STOW_TARGET)/.zshrc"
@@ -108,8 +136,11 @@ clean-stow-base: clean-stow-base-shell
 
 # AI bootstrap deploys shared helpers and skills; Claude Code is stowed
 # after installation. OpenCode config is pre-stowed for its migration.
+# The pi sync tail matches make stow / make restow parity (refreshing AI
+# links on a pi machine syncs the pi agents too).
 stow-ai:
-	$(call stow_all,shell agents $(if $(filter 1,$(FORCE_OPENCODE)),opencode),--no-folding,Stow)
+	$(call stow_all,$(AI_PACKAGES) $(if $(filter 1,$(FORCE_OPENCODE)),$(OPENCODE_PACKAGE)),--no-folding,Stow)
+	$(call $(PI_SYNC_TAIL))
 
 # Stow all applicable packages to home directory
 stow:
@@ -159,6 +190,21 @@ dry-run:
 		stow -n -v --no-folding -t $(STOW_TARGET) $$pkg 2>&1 || true; \
 	done
 
+# Remove the opencode-owned deployment paths external tools clobber in
+# place (the stow-owned links the opencode v2 migration rename-replaces;
+# only these paths, so unmanaged runtime data under ~/.config/opencode
+# survives). Shared by clean-stow and by the AI phase's container repair,
+# which must not cross the phase boundary by running the full clean-stow.
+clean-stow-opencode:
+	@if [ -L $(STOW_TARGET)/.config/opencode ]; then \
+		rm -f $(STOW_TARGET)/.config/opencode; \
+	else \
+		rm -f $(STOW_TARGET)/.config/opencode/opencode.json \
+			$(STOW_TARGET)/.config/opencode/cli.json \
+			$(STOW_TARGET)/.config/opencode/rules/* \
+			$(STOW_TARGET)/.config/opencode/agents/*; \
+	fi
+
 # Clean up files that external tools are known to clobber before stowing.
 # Each entry is intentional. Do not remove without understanding the conflict:
 #   .zshrc: overwritten by oh-my-zsh --unattended installer
@@ -166,14 +212,11 @@ dry-run:
 #   tmux-sessionizer/windowizer: may exist from a prior manual install
 #   isort config: may exist from a prior isort install
 #   .config/opencode/{opencode.json,cli.json,rules/*,agents/*}: stow-owned
-#     links that external tools overwrite in place; only these paths are
-#     removed so unmanaged runtime data (qhaway-memory DB, node_modules,
-#     scripts, *.bak) survives cleanup. A legacy folded dir symlink is
-#     dropped as a whole.
+#     links that external tools overwrite in place (clean-stow-opencode)
 #   .claude/{...}: targeted removal (~/.claude also holds runtime data)
 #   .agents: whole tree is stow-owned; drops links to a moved repo
 #   DESIGN/GATEWAY/PII-SAFE.md: legacy links from before these docs were ignored
-clean-stow:
+clean-stow: clean-stow-opencode
 	@echo "Cleaning up conflicting files for stowing..."
 	@rm -f \
 		$(STOW_TARGET)/.zshrc \
@@ -186,14 +229,6 @@ clean-stow:
 		$(STOW_TARGET)/DESIGN.md \
 		$(STOW_TARGET)/GATEWAY.md \
 		$(STOW_TARGET)/PII-SAFE.md
-	@if [ -L $(STOW_TARGET)/.config/opencode ]; then \
-		rm -f $(STOW_TARGET)/.config/opencode; \
-	else \
-		rm -f $(STOW_TARGET)/.config/opencode/opencode.json \
-			$(STOW_TARGET)/.config/opencode/cli.json \
-			$(STOW_TARGET)/.config/opencode/rules/* \
-			$(STOW_TARGET)/.config/opencode/agents/*; \
-	fi
 	@rm -rf $(STOW_TARGET)/.agents
 	@echo "Done! Conflicting files removed. Run 'make stow' to create fresh symlinks."
 
@@ -243,7 +278,7 @@ readopt:
 # Stow the claudecode package (settings, shared AGENTS.md link, skills link).
 stow-claudecode:
 	@echo "Stowing claudecode..."
-	stow -v --no-folding -t $(STOW_TARGET) claudecode
+	stow -v --no-folding -t $(STOW_TARGET) $(CLAUDECODE_PACKAGE)
 	@if [ -d $(STOW_TARGET)/.pi/agent ]; then \
 		readlink -f $(STOW_TARGET)/.claude/CLAUDE.md >/dev/null || \
 			{ echo "FAIL: deployed ~/.claude/CLAUDE.md cannot resolve; the checkout must sit exactly two directory levels below $$HOME (as ~/dev/.dotfiles does)" && exit 1; }; \
@@ -266,12 +301,24 @@ sync-agents-md:
 	@$(AGENTS_MD_GENERATOR)
 	@echo "Done! pi now shares opencode configuration."
 
-# Base bootstrap; AI setup is a separate, additive phase.
+# Base bootstrap; AI setup is a separate, additive phase. The per-tool
+# targets each run one tool's declared step sequence and carry the same
+# base-completion gate as bootstrap-ai, so solo runs are safe and
+# self-sufficient.
 bootstrap:
 	@./bootstrap/setup.sh
 
 bootstrap-ai:
 	@./bootstrap/setup.sh --ai
+
+install-opencode:
+	@./bootstrap/setup.sh --ai --tool=opencode
+
+install-claude:
+	@./bootstrap/setup.sh --ai --tool=claude
+
+install-pi:
+	@./bootstrap/setup.sh --ai --tool=pi
 
 check-bootstrap:
 	@bash tests/bootstrap/test-split.sh
@@ -285,10 +332,14 @@ run:
 	docker run -it --rm -v .:/root/$(CURRENT_DIR) -w /root/$(CURRENT_DIR) $(CONTAINER):latest
 
 build:
-	docker build -t $(CONTAINER):latest --no-cache -f bootstrap/Dockerfile .
+	docker build -t $(CONTAINER):latest --target base --no-cache -f bootstrap/Dockerfile .
 
-build-ai:
-	docker build -t $(CONTAINER):ai --build-arg WITH_AI=1 --no-cache -f bootstrap/Dockerfile .
+# The AI image layers the AI phase over the tagged base image, so the
+# base build runs first and the two images share layers. A raw docker
+# build of the second stage without the base image present fails in
+# docker's own pull error; make build-ai is the supported entry point.
+build-ai: build
+	docker build -t $(CONTAINER):ai --no-cache -f bootstrap/Dockerfile .
 
 run-ai:
 	docker run -it --rm -v .:/root/$(CURRENT_DIR) -w /root/$(CURRENT_DIR) $(CONTAINER):ai
@@ -326,6 +377,8 @@ endif
 # behind. The verifier's permission-layer allowlist stays as
 # defense-in-depth.
 verify:
+	@docker image inspect $(CONTAINER):ai >/dev/null 2>&1 \
+		|| { echo "ERROR: image $(CONTAINER):ai not found; run 'make build-ai' first" >&2; exit 1; }
 	@mkdir -p $(FLEET_VERIFY_SCRATCH)
 	@echo "Running the container verification suite (repo read-only, network off)..."
 	docker run --rm --network none -v $(CURDIR):/root/dotfiles:ro -v $(TASKS_STORE):/root/tasks:ro $(DOCKER_WORKTREE_GIT_MOUNT) -v $(FLEET_VERIFY_SCRATCH):/scratch -e TMPDIR=/scratch -w /root/dotfiles $(CONTAINER):ai sh -c 'make verify-inner; rc=$$?; rm -rf /scratch/* /scratch/.[!.]* /scratch/..?* 2>/dev/null; exit $$rc'; status=$$?; rmdir $(FLEET_VERIFY_SCRATCH) 2>/dev/null; exit $$status
@@ -391,7 +444,7 @@ endef
 CORPUS_GATES := lint-corpus test-agents-md test-pi-agents
 
 # Test deployment completeness, symlinks, and opencode rules loading
-test: lint-corpus test-gate-wiring test-smoke test-links test-rules test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+test: lint-corpus test-gate-wiring test-smoke test-links check-bootstrap test-rules test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "All tests passed!"
 
@@ -409,7 +462,7 @@ check: test
 # exit code can mask an individual suite failure (the coding standards'
 # Test Suite Invocation rule).
 verify-inner: export ISOLATION_ALLOW_DEGRADED := 1
-verify-inner: lint-corpus test-gate-wiring test-smoke test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+verify-inner: lint-corpus test-gate-wiring test-smoke check-bootstrap test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "Running the tasks-store suites through the container mount..."
 	@bash /root/tasks/tests/tasks/test-tasks.sh
@@ -417,9 +470,18 @@ verify-inner: lint-corpus test-gate-wiring test-smoke test-task-metrics test-tas
 	@echo ""
 	@echo "Container verification suite passed!"
 
+# AI deployment markers: an agents tree or the deployed tasks CLI means
+# the machine opted into the AI phase at some point. When both are
+# absent, test-links scopes the completeness walk to exactly the
+# packages stow-base deploys, so a base-only machine passes its own
+# verifier; otherwise the full walk runs. Overridable on the command
+# line so the split test can pin both branches.
+AI_DEPLOYED := $(shell [ -e "$(HOME)/.agents" ] || [ -e "$(HOME)/.local/bin/tasks" ] && echo 1)
+TEST_LINK_PACKAGES := $(if $(AI_DEPLOYED),$(STOW_PACKAGES),$(BASE_PACKAGES))
+
 # Test deployment completeness and that all expected symlinks exist
 test-links: $(CORPUS_GATES)
-	$(call check_deploy_completeness,$(STOW_PACKAGES))
+	$(call check_deploy_completeness,$(TEST_LINK_PACKAGES))
 	@echo "Testing opencode symlinks..."
 ifneq ($(OPENCODE_PRESENT),)
 	@echo "  Checking rules directory exists..."
@@ -548,7 +610,7 @@ test-task-access-replay: $(CORPUS_GATES)
 # calls on the fleet worker model) and is announced as skipped under
 # ISOLATION_ALLOW_DEGRADED=1 when opencode is missing, failing loudly
 # otherwise.
-test-task-storage-opencode: export PATH := $(CURDIR)/shell/.local/bin:$(PATH)
+test-task-storage-opencode: export PATH := $(CURDIR)/agents/.local/bin:$(PATH)
 test-task-storage-opencode: $(CORPUS_GATES)
 	@echo "Testing opencode task-storage enforcement..."
 	@bash tests/task-storage-isolation/test-opencode-enforcement.sh
@@ -558,7 +620,7 @@ test-task-storage-opencode: $(CORPUS_GATES)
 # moved with the extensions to ThoDHa/pi (PIRELOC-1) and runs there.
 # With ISOLATION_ALLOW_DEGRADED=1 the bwrap-dependent sections announce
 # as skipped and the suite gates on what ran.
-test-task-storage-adversarial: export PATH := $(CURDIR)/shell/.local/bin:$(PATH)
+test-task-storage-adversarial: export PATH := $(CURDIR)/agents/.local/bin:$(PATH)
 test-task-storage-adversarial: $(CORPUS_GATES)
 	@echo "Testing the task-storage adversarial bypass suite..."
 	@bash tests/task-storage-isolation/run-adversarial.sh
@@ -649,7 +711,11 @@ help:
 	@echo "  make install     - Symlink all configs"
 	@echo "  make bootstrap   - Base development environment (no AI installs)"
 	@echo "  make bootstrap-ai - Add/update AI tools and configs"
+	@echo "  make install-opencode - Install opencode + config (base stamp required)"
+	@echo "  make install-claude   - Install Claude Code + config (base stamp required)"
+	@echo "  make install-pi       - Install the pi coding agent (base stamp required)"
 	@echo "  make stow-base   - Link only base configs"
+	@echo "  make print-VAR   - Print a bootstrap phase declaration (e.g. make print-BASE_PACKAGES)"
 	@echo "  make check-bootstrap - Check bootstrap phase isolation"
 	@echo "  make uninstall   - Remove all symlinks"
 	@echo ""
@@ -697,5 +763,5 @@ help:
 	@echo "Docker Commands:"
 	@echo "  make build       - Build the dev container"
 	@echo "  make run         - Run the dev container"
-	@echo "  make build-ai    - Build a separate AI-enabled dev container"
+	@echo "  make build-ai    - Build the AI image over the base image (runs make build first)"
 	@echo "  make run-ai      - Run the AI-enabled dev container"

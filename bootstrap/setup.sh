@@ -7,7 +7,8 @@
 #   ./bootstrap/setup.sh
 #   make bootstrap
 #   make bootstrap-ai
-#   ./bootstrap/setup.sh [--ai] [--plan]
+#   make install-opencode | make install-claude | make install-pi
+#   ./bootstrap/setup.sh [--ai] [--tool=opencode|claude|pi] [--plan]
 #
 
 # Fail loudly on unset variables and failed pipelines. -e is safe at top
@@ -17,14 +18,20 @@ set -euo pipefail
 
 BOOTSTRAP_MODE=base
 BOOTSTRAP_PLAN=0
+BOOTSTRAP_TOOL=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ai) BOOTSTRAP_MODE=ai ;;
         --plan) BOOTSTRAP_PLAN=1 ;;
-        *) echo "Usage: $0 [--ai] [--plan]" >&2; exit 2 ;;
+        --tool=*) BOOTSTRAP_TOOL="${1#--tool=}" ;;
+        *) echo "Usage: $0 [--ai] [--tool=opencode|claude|pi] [--plan]" >&2; exit 2 ;;
     esac
     shift
 done
+if [ -n "$BOOTSTRAP_TOOL" ] && [ "$BOOTSTRAP_MODE" != ai ]; then
+    echo "ERROR: --tool requires --ai (per-tool installs are AI-phase entry points)" >&2
+    exit 2
+fi
 
 # ── Resolve dotfiles root regardless of call site ─────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,9 +74,91 @@ if [ "$BOOTSTRAP_MODE" = ai ]; then
     export PATH="$HOME/.opencode/bin:$PATH"
 fi
 export NVM_DIR="$HOME/.nvm"
-if [ "$BOOTSTRAP_PLAN" = "0" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
-    \. "$NVM_DIR/nvm.sh"
-fi
+
+# Source NVM when it is deployed and this is a real run. The session PATH
+# block above and the post-NVM-step reload in main share the same guard.
+source_nvm() {
+    if [ "$BOOTSTRAP_PLAN" = "0" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
+        \. "$NVM_DIR/nvm.sh"
+    fi
+}
+source_nvm
+
+# ── Base-completion evidence ────────────────────────────────────────────
+
+# The stamp a green base run writes (the directory already exists for the
+# tmux build stamp). Overridable for tests.
+BASE_STAMP="${BOOTSTRAP_BASE_STAMP:-$HOME/.local/state/dotfiles/bootstrap-base-done}"
+
+# The AI deployment markers: an agents tree or the deployed tasks CLI
+# means the machine opted into the AI phase at some point. Mirrors the
+# Makefile's AI_DEPLOYED probe that scopes test-links.
+ai_markers_present() {
+    [ -e "$HOME/.agents" ] || [ -e "$HOME/.local/bin/tasks" ]
+}
+
+# Whether the base phase has deployed on this machine: the stamp, or the
+# manual-stow fallback (a ~/.zshrc symlink resolving into a dotfiles
+# checkout's shell package, the stow layout signature) so hand-stowed
+# machines are not falsely rejected.
+base_deployed() {
+    [ -f "$BASE_STAMP" ] && return 0
+    [ -L "$HOME/.zshrc" ] || return 1
+    local resolved
+    resolved=$(readlink -f "$HOME/.zshrc" 2>/dev/null) || return 1
+    case "$resolved" in
+        */shell/.zshrc) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Hard gate for every AI install entry point (bootstrap-ai and the three
+# per-tool targets): without base evidence, refuse before any step runs.
+require_base_deployed() {
+    if base_deployed; then return 0; fi
+    echo "ERROR: the base phase has not completed on this machine" >&2
+    echo "  No stamp at $BASE_STAMP and no manual-stow fallback (a ~/.zshrc symlink resolving into a dotfiles checkout)." >&2
+    echo "  Run 'make bootstrap' first, then re-run this command." >&2
+    return 1
+}
+
+# ── Bootstrap declarations bridge ──────────────────────────────────────────
+
+# Resolve a bootstrap phase declaration from the repo Makefile through the
+# print bridge (make print-<NAME>): the Makefile is the single home of the
+# phase surfaces, so setup.sh, the Makefile targets, and the split test all
+# read the same declaration. make is a preflight dependency of that bridge;
+# an absent make fails loudly here with the fix named, never as a silently
+# empty surface. Args: <declaration name>
+make_decl() {
+    if ! command -v make >/dev/null 2>&1; then
+        echo "ERROR: make is required to read the bootstrap declarations from the Makefile; install make and re-run" >&2
+        return 1
+    fi
+    make -C "$DOTFILES_DIR" -s --no-print-directory "print-$1"
+}
+
+# Print the plan preview of the phase surfaces: exactly what this mode's
+# phase deploys and what each per-tool AI install runs, resolved from the
+# Makefile declarations. Plan mode only; the step lines below it carry the
+# sequencing.
+print_plan_surfaces() {
+    if [ "$BOOTSTRAP_MODE" = base ]; then
+        local base_pkgs
+        base_pkgs=$(make_decl BASE_PACKAGES)
+        printf 'PLAN: base stow packages: %s\n' "$base_pkgs"
+        return 0
+    fi
+    local ai_pkgs oc_steps cl_steps pi_steps
+    ai_pkgs=$(make_decl AI_PACKAGES)
+    oc_steps=$(make_decl TOOL_OPENCODE_STEPS)
+    cl_steps=$(make_decl TOOL_CLAUDE_STEPS)
+    pi_steps=$(make_decl TOOL_PI_STEPS)
+    printf 'PLAN: ai stow packages: %s\n' "$ai_pkgs"
+    printf 'PLAN: tool opencode steps: %s\n' "$oc_steps"
+    printf 'PLAN: tool claude steps: %s\n' "$cl_steps"
+    printf 'PLAN: tool pi steps: %s\n' "$pi_steps"
+}
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
@@ -204,10 +293,20 @@ step_stow() {
     make -C "$DOTFILES_DIR" stow-base
 }
 
-step_ai_stow() {
-    local force_flags=()
-    [ "$WANT_OPENCODE" = "1" ] && force_flags+=(FORCE_OPENCODE=1)
-    make -C "$DOTFILES_DIR" stow-ai "${force_flags[@]}"
+# The AI stow runs per tool, not once for the phase, so a solo
+# install-<tool> run is self-sufficient: each tool's step sequence starts
+# with its own wrapper around the declared stow-ai set, forcing the
+# opencode package when opencode is the tool.
+step_stow_opencode() {
+    make -C "$DOTFILES_DIR" stow-ai FORCE_OPENCODE=1
+}
+
+step_stow_claude() {
+    make -C "$DOTFILES_DIR" stow-ai
+}
+
+step_stow_pi() {
+    make -C "$DOTFILES_DIR" stow-ai
 }
 
 step_system_packages() {
@@ -461,8 +560,8 @@ _reconcile_opencode_stow() {
     if [ ! -L "$HOME/.config/opencode/opencode.json" ] \
         || [ ! -L "$HOME/.config/opencode/cli.json" ]; then
         if [ "${SKIP_CHSH:-0}" = "1" ]; then
-            echo "  Repairing container stow shadowed by the opencode v2 migration (clean-stow + stow)..."
-            make -C "$DOTFILES_DIR" clean-stow stow
+            echo "  Repairing container stow shadowed by the opencode v2 migration (AI-scoped clean + stow)..."
+            make -C "$DOTFILES_DIR" clean-stow-opencode stow-ai FORCE_OPENCODE=1
         else
             echo "  Warning: a stow symlink under ~/.config/opencode is missing (opencode.json, cli.json; the opencode v2 migration replaces them) — run 'make readopt' or 'make clean-stow stow' in $DOTFILES_DIR to repair"
         fi
@@ -624,6 +723,34 @@ step_sync_pi() {
     fi
 }
 
+# Print the declared step functions for one AI tool, resolved from the
+# Makefile through the bridge. Args: <tool name>
+tool_steps() {
+    case "$1" in
+        opencode) make_decl TOOL_OPENCODE_STEPS ;;
+        claude)   make_decl TOOL_CLAUDE_STEPS ;;
+        pi)       make_decl TOOL_PI_STEPS ;;
+        *) echo "Unknown AI tool: $1 (expected opencode, claude, or pi)" >&2; return 1 ;;
+    esac
+}
+
+# Run one AI tool's full install sequence: its declared step functions in
+# declaration order, each through run_step so plan mode and failure
+# tracking stay uniform. A declaration-read failure (make_decl failed, or
+# the Makefile resolves to no steps) is a repo-state error: the tool
+# fails immediately instead of surfacing later as selected-but-not-installed
+# in the verification step. Args: <tool name>
+run_tool_steps() {
+    local tool="$1" fn steps
+    steps=$(tool_steps "$tool") \
+        || { echo "ERROR: declaration read for $tool failed (repo-state error, not an install failure); fix the Makefile declarations and re-run" >&2; return 1; }
+    [ -n "$steps" ] \
+        || { echo "ERROR: declaration read for $tool returned no steps (repo-state error, not an install failure); fix the Makefile declarations and re-run" >&2; return 1; }
+    for fn in $steps; do
+        run_step "$fn" "$fn"
+    done
+}
+
 # Clone the context-manager plugin directly into the opencode config dir,
 # where cli.json's plugins entry references the TUI plugin file (the step's
 # own existence check below verifies the clone landed it). Floating on
@@ -714,6 +841,31 @@ step_verify() {
         _check_link "$HOME/.zshrc"                 ".zshrc symlink"
         _check_link "$HOME/.tmux.conf" ".tmux.conf symlink"
         _check_link "$HOME/.config/isort/config.toml" "isort config symlink"
+        # Negative gate, conditional on the AI markers: a machine that
+        # never opted into the AI phase must show a verifiably AI-free
+        # base end state, so a fresh make bootstrap is provably AI-free.
+        # A machine that later added AI skips this block and does not
+        # false-fail on base re-runs.
+        if ! ai_markers_present; then
+            echo "  AI-free base end state:"
+            local p
+            for p in "$HOME/.agents" "$HOME/.config/opencode" "$HOME/.claude" \
+                     "$HOME/.local/bin/oc-continue" "$HOME/.local/bin/pi-continue" \
+                     "$HOME/.local/bin/task-metrics" "$HOME/.local/bin/tasks"; do
+                if [ -e "$p" ] || [ -L "$p" ]; then
+                    echo "    ✗ AI artifact present: $p"
+                    missing+=("$p")
+                else
+                    echo "    ✓ no $p"
+                fi
+            done
+            for p in oc-continue pi-continue task-metrics tasks; do
+                if command -v "$p" >/dev/null 2>&1; then
+                    echo "    ✗ AI helper on PATH: $p"
+                    missing+=("$p")
+                fi
+            done
+        fi
     fi
     if [ "$WANT_OPENCODE" = "1" ]; then
         _check_file "$HOME/.config/opencode/opencode-context-manager/plugin/context-manager.tui.tsx" "context-manager TUI plugin"
@@ -762,6 +914,7 @@ WANT_OPENCODE=0
 WANT_CLAUDE=0
 WANT_PI=0
 if [ "$BOOTSTRAP_MODE" = base ]; then
+    if [ "$BOOTSTRAP_PLAN" = "1" ]; then print_plan_surfaces; fi
     run_step "Stow dotfiles"          step_stow
     run_step "System packages"        step_system_packages
     run_step "NeoVim Python provider" step_nvim_python
@@ -771,26 +924,49 @@ if [ "$BOOTSTRAP_MODE" = base ]; then
     run_step "NVM + Node.js"         step_nvm
 
     # Reload NVM in this shell so verification and later steps can use node/npm
-    if [ "$BOOTSTRAP_PLAN" = "0" ] && [ -s "$NVM_DIR/nvm.sh" ]; then
-        \. "$NVM_DIR/nvm.sh"
-    fi
+    source_nvm
 
     run_step "NeoVim"                 step_neovim
     run_step "eza"                    step_eza
     run_step "Docker" step_docker
 else
-    print_step "Optional tools"
-    if command -v opencode &>/dev/null; then q="Update OpenCode?"; else q="Install OpenCode?"; fi
-    if prompt_yes_no "$q"; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
-    if command -v claude &>/dev/null; then q="Update Claude Code?"; else q="Install Claude Code?"; fi
-    if prompt_yes_no "$q"; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
-    # pi is host-only: SKIP_CHSH=1 (the container-build marker, see step_zsh)
-    # forces it off instead of prompting.
-    if [ "${SKIP_CHSH:-0}" = "1" ]; then
-        WANT_PI=0
+    # Every AI install entry point requires base evidence (the stamp or
+    # the manual-stow fallback); real runs refuse here, before any
+    # prompting or step. Plan mode previews the gate instead of running it.
+    if [ "$BOOTSTRAP_PLAN" = "0" ]; then
+        require_base_deployed || exit 1
     else
-        if command -v pi &>/dev/null; then q="Update pi?"; else q="Install pi?"; fi
-        if prompt_yes_no "$q"; then WANT_PI=1; else WANT_PI=0; fi
+        if [ -f "$BASE_STAMP" ]; then
+            echo "PLAN: base gate: pass (stamp)"
+        elif base_deployed; then
+            echo "PLAN: base gate: pass (manual-stow fallback)"
+        else
+            echo "PLAN: base gate: would refuse (no stamp, no fallback)"
+        fi
+    fi
+    if [ "$BOOTSTRAP_PLAN" = "1" ]; then print_plan_surfaces; fi
+    if [ -n "$BOOTSTRAP_TOOL" ]; then
+        case "$BOOTSTRAP_TOOL" in
+            opencode) WANT_OPENCODE=1 ;;
+            claude)   WANT_CLAUDE=1 ;;
+            pi)       WANT_PI=1 ;;
+            *) echo "Unknown tool: $BOOTSTRAP_TOOL (expected opencode, claude, pi)" >&2; exit 2 ;;
+        esac
+        echo "  Per-tool install: $BOOTSTRAP_TOOL"
+    else
+        print_step "Optional tools"
+        if command -v opencode &>/dev/null; then q="Update OpenCode?"; else q="Install OpenCode?"; fi
+        if prompt_yes_no "$q"; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
+        if command -v claude &>/dev/null; then q="Update Claude Code?"; else q="Install Claude Code?"; fi
+        if prompt_yes_no "$q"; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
+        # pi is host-only: SKIP_CHSH=1 (the container-build marker, see step_zsh)
+        # forces it off instead of prompting.
+        if [ "${SKIP_CHSH:-0}" = "1" ]; then
+            WANT_PI=0
+        else
+            if command -v pi &>/dev/null; then q="Update pi?"; else q="Install pi?"; fi
+            if prompt_yes_no "$q"; then WANT_PI=1; else WANT_PI=0; fi
+        fi
     fi
     echo ""
     echo "  OpenCode:    $([ "$WANT_OPENCODE" = "1" ] && echo yes || echo no)"
@@ -806,20 +982,20 @@ else
             command -v npm >/dev/null || { echo "Missing npm; run make bootstrap first." >&2; exit 1; }
         fi
     fi
-    if [ "$WANT_OPENCODE" = "1" ] || [ "$WANT_CLAUDE" = "1" ] || [ "$WANT_PI" = "1" ]; then
-        run_step "AI dotfiles" step_ai_stow
-    fi
-    if [ "$WANT_OPENCODE" = "1" ]; then run_step "OpenCode"           step_opencode; else echo "  Skipping OpenCode (not selected)"; fi
-    if [ "$WANT_OPENCODE" = "1" ]; then run_step "Context manager plugin" step_context_manager; else echo "  Skipping context manager plugin (OpenCode not selected)"; fi
-    if [ "$WANT_CLAUDE"   = "1" ]; then run_step "Claude Code"        step_claude;    else echo "  Skipping Claude Code (not selected)"; fi
-    if [ "$WANT_PI"       = "1" ]; then run_step "pi coding agent"    step_pi;        else echo "  Skipping pi coding agent (not selected)"; fi
-    if [ "$WANT_PI" = "1" ]; then run_step "pi config sync" step_sync_pi; fi
-    if [ "$WANT_CLAUDE" = "1" ]; then run_step "Claude Code config" step_claude_stow; fi
+    if [ "$WANT_OPENCODE" = "1" ]; then run_tool_steps opencode; else echo "  Skipping OpenCode (not selected)"; fi
+    if [ "$WANT_CLAUDE"   = "1" ]; then run_tool_steps claude;    else echo "  Skipping Claude Code (not selected)"; fi
+    if [ "$WANT_PI"       = "1" ]; then run_tool_steps pi;        else echo "  Skipping pi (not selected)"; fi
 fi
 run_step "Verification"           step_verify
 
 echo ""
 if [ ${#FAILED_STEPS[@]} -eq 0 ]; then
+    if [ "$BOOTSTRAP_MODE" = base ] && [ "$BOOTSTRAP_PLAN" = "0" ]; then
+        mkdir -p "$HOME/.local/state/dotfiles"
+        printf '%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$BASE_STAMP"
+        echo "Base phase evidence written: $BASE_STAMP"
+        echo ""
+    fi
     echo -e "${GREEN}╔══════════════════════════════════════════════════════════════╗${NC}"
     echo -e "${GREEN}║                    Setup Complete! 🎉                         ║${NC}"
     echo -e "${GREEN}╚══════════════════════════════════════════════════════════════╝${NC}"

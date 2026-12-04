@@ -368,7 +368,7 @@ cp -R "$SCRATCH/repo" "$SCRATCH/board-repo"
 cp -R "$LIVE_BOARD" "$SCRATCH/board-repo/.tasks"
 # The export leg runs the ROLLED-BACK CLI, so the path is the reverted
 # tree's own pre-move home (opencode/.local/bin at 4d52cd9^), not the
-# current tree's shell/.local/bin home the live CLI moved to in 60047b3.
+# current tree's agents/.local/bin home.
 rollback_tasks="$SCRATCH/board-repo/opencode/.local/bin/tasks"
 export_records="$SCRATCH/rollback-export.jsonl"
 # lint is deliberately excluded here: its commit-reachability check
