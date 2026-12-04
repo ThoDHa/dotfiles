@@ -1,18 +1,15 @@
 # Task-Access Fixture Harness
 
 The ORCH-4-9 test harness proving the seven fleet roles' migration from direct
-`.tasks/` access to CLI-only access. The contract artifact is `verb-map.md`,
-living in the tasks store since its MOVE-3-2 import (its executable form is
-`role-verbs.sh` beside it there); the local `verb-map.md` and `role-verbs.sh`
-paths are relative symlinks into the store, resolving at the main checkout.
-The suites live in
+`.tasks/` access to CLI-only access. The contract artifact is `verb-map.md` in this
+directory (its executable form is `role-verbs.sh`); the suites live in
 `tests/task-access/` and are wired into `make verify-inner` through the
 `test-task-access-drift`, `test-task-access-replay`, and `test-task-access-tierb` targets.
 
 ## Layout
 
-- `verb-map.md`: the per-role contract (authorized reads, write channels, map deltas, replaced direct-access patterns, parity proof), reconciled against the landed CLI with deviations recorded; a store symlink since the MOVE-3-2 import.
-- `role-verbs.sh`: the machine-readable per-role command sets the suites consume; byte-faithful to `verb-map.md`; a store symlink since the MOVE-3-2 import.
+- `verb-map.md`: the per-role contract (authorized reads, write channels, map deltas, replaced direct-access patterns, parity proof), reconciled against the landed CLI with deviations recorded.
+- `role-verbs.sh`: the machine-readable per-role command sets the suites consume; byte-faithful to `verb-map.md`.
 - `migrated-surfaces.txt`: the drift check's list; EMPTY at this landing, extended per stage by ORCH-4-9-2 and ORCH-4-9-3.
 - `failures/`: red-capability fixtures covering the drift-check pattern classes (the uncited-mention class carries several, including the verb-less and deposit-stem corpus phrasings); the drift suite plants each in a temp tree and proves the check goes red.
 - `tier-b/`: per-role fixture dispatch configs (edit and shell denies) for the ORCH-4-9-4 representative executions.
