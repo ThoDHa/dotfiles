@@ -96,7 +96,7 @@ Task-access contract: the fleet's per-role CLI-only verb map lives at [`tests/fi
 | `make check-bootstrap` | Check isolation of the two bootstrap phases |
 | `make install` | Symlink all stow packages |
 | `make stow` | Symlink ALL applicable packages at once (the whole deployment; phase-scoped alternatives: `make stow-base`, `make bootstrap-ai`) |
-| `make status` | Read-only live-state report: base stamp, AI markers, tool presence, per-package link resolution, phase-aware completeness |
+| `make status` | Read-only live-state report: base stamp, AI markers, tool presence, per-package link resolution, phase-aware completeness (the completeness walk probes STOW_TARGET, which defaults to HOME) |
 | `make restow` | Update symlinks (unstow + stow) |
 | `make test` | Run all test suites |
 | `make help` | Full command list |

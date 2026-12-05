@@ -206,10 +206,15 @@ done
 # the stamp, and the AI-markered fixture reads the helper through the
 # derivation and the full-set verdict scope.
 status_dry="$(make -n status)"
-if grep -Eq '(^|[;&|[:space:]])(rm|mv|cp|touch|mkdir|stow|chsh|chmod|chown|apt-get|npm|tee|sudo)([[:space:]]|$)' <<<"$status_dry"; then
+# The dry-run carries the walk's fail-mode prose next to the command
+# text, so the read-only scans strip double-quoted string literals
+# before matching: a write command inside an echo string is not a
+# write command, and message wording stays free to reword.
+status_dry_stripped="$(sed 's/"[^"]*"//g' <<<"$status_dry")"
+if grep -Eq '(^|[;&|[:space:]])(rm|mv|cp|touch|mkdir|stow|chsh|chmod|chown|apt-get|npm|tee|sudo)([[:space:]]|$)' <<<"$status_dry_stripped"; then
     echo "make status carries a write command; it must stay read-only" >&2; exit 1
 fi
-if grep -Fq '> ' <<<"$status_dry"; then
+if grep -Fq '> ' <<<"$status_dry_stripped"; then
     echo "make status redirects output; it must stay read-only" >&2; exit 1
 fi
 status_bare="$(make -s --no-print-directory status HOME="$fixture")"
