@@ -7,8 +7,9 @@
 #   ./bootstrap/setup.sh
 #   make bootstrap
 #   make bootstrap-ai
+#   make bootstrap-ai TOOLS="pi claude"
 #   make install-opencode | make install-claude | make install-pi
-#   ./bootstrap/setup.sh [--ai] [--tool=opencode|claude|pi] [--plan]
+#   ./bootstrap/setup.sh [--ai] [--tool=<name>|--tools=<list>] [--plan]
 #
 
 # Fail loudly on unset variables and failed pipelines. -e is safe at top
@@ -19,18 +20,70 @@ set -euo pipefail
 BOOTSTRAP_MODE=base
 BOOTSTRAP_PLAN=0
 BOOTSTRAP_TOOL=""
+BOOTSTRAP_TOOLS=""
+BOOTSTRAP_TOOLS_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --ai) BOOTSTRAP_MODE=ai ;;
         --plan) BOOTSTRAP_PLAN=1 ;;
         --tool=*) BOOTSTRAP_TOOL="${1#--tool=}" ;;
-        *) echo "Usage: $0 [--ai] [--tool=opencode|claude|pi] [--plan]" >&2; exit 2 ;;
+        --tools=*) BOOTSTRAP_TOOLS="${1#--tools=}"; BOOTSTRAP_TOOLS_SET=1 ;;
+        *) echo "Usage: $0 [--ai] [--tool=<name>|--tools=<list>] [--plan]" >&2; exit 2 ;;
     esac
     shift
 done
-if [ -n "$BOOTSTRAP_TOOL" ] && [ "$BOOTSTRAP_MODE" != ai ]; then
-    echo "ERROR: --tool requires --ai (per-tool installs are AI-phase entry points)" >&2
+if [ "$BOOTSTRAP_MODE" != ai ] && { [ -n "$BOOTSTRAP_TOOL" ] || [ "$BOOTSTRAP_TOOLS_SET" = 1 ]; }; then
+    echo "ERROR: --tool and --tools require --ai (per-tool installs are AI-phase entry points)" >&2
     exit 2
+fi
+if [ -n "$BOOTSTRAP_TOOL" ] && [ "$BOOTSTRAP_TOOLS_SET" = 1 ]; then
+    echo "ERROR: --tool and --tools are mutually exclusive" >&2
+    exit 2
+fi
+
+# The canonical AI tool names: the --tools whitelist and the unknown-name
+# errors read this list; the per-tool step mapping lives in the Makefile's
+# TOOL_*_STEPS declarations.
+AI_TOOLS="opencode claude pi"
+
+# The per-tool selections; --tools (resolved below) composes them from
+# the named list, the interactive prompts set them, and the per-tool
+# case in the AI dispatch sets a single one.
+WANT_OPENCODE=0
+WANT_CLAUDE=0
+WANT_PI=0
+
+# Resolve a --tools selection list (space or comma separated) into the
+# WANT_* selections: the named per-tool flows compose in one setup.sh
+# run, no prompts. An explicitly empty list and unknown names both
+# refuse with exit 2, so a scripted run never silently falls back to the
+# interactive selection. The normalized list lands in BOOTSTRAP_TOOLS.
+resolve_tools() {
+    local raw="$1" t normalized=""
+    raw="${raw//,/ }"
+    for t in $raw; do
+        case " $AI_TOOLS " in
+            *" $t "*) ;;
+            *) echo "ERROR: unknown tool '$t' in --tools (valid: $AI_TOOLS)" >&2; return 2 ;;
+        esac
+        case " $normalized " in
+            *" $t "*) echo "ERROR: duplicate tool '$t' in --tools" >&2; return 2 ;;
+        esac
+        normalized="$normalized${normalized:+ }$t"
+        case "$t" in
+            opencode) WANT_OPENCODE=1 ;;
+            claude)   WANT_CLAUDE=1 ;;
+            pi)       WANT_PI=1 ;;
+        esac
+    done
+    if [ -z "$normalized" ]; then
+        echo "ERROR: --tools needs at least one tool (valid: $AI_TOOLS); omit --tools for the interactive selection" >&2
+        return 2
+    fi
+    BOOTSTRAP_TOOLS="$normalized"
+}
+if [ "$BOOTSTRAP_TOOLS_SET" = 1 ]; then
+    resolve_tools "$BOOTSTRAP_TOOLS" || exit 2
 fi
 
 # ── Resolve dotfiles root regardless of call site ─────────────────────────────
@@ -86,15 +139,19 @@ source_nvm
 
 # ── Base-completion evidence ────────────────────────────────────────────
 
-# The stamp a green base run writes (the directory already exists for the
-# tmux build stamp). Overridable for tests.
-BASE_STAMP="${BOOTSTRAP_BASE_STAMP:-$HOME/.local/state/dotfiles/bootstrap-base-done}"
-
-# The AI deployment markers: an agents tree or the deployed tasks CLI
+# The AI deployment markers: an agents tree or any deployed helper link
 # means the machine opted into the AI phase at some point. Mirrors the
-# Makefile's AI_DEPLOYED probe that scopes test-links.
+# Makefile's AI_DEPLOYED probe that scopes test-links. Args: <helper name
+# list> (the caller reads AI_HELPERS through the bridge, so a failed
+# declaration read fails the step loudly instead of reporting markers
+# absent).
 ai_markers_present() {
-    [ -e "$HOME/.agents" ] || [ -e "$HOME/.local/bin/tasks" ]
+    local h
+    [ -e "$HOME/.agents" ] && return 0
+    for h in $1; do
+        [ -e "$HOME/.local/bin/$h" ] && return 0
+    done
+    return 1
 }
 
 # Whether the base phase has deployed on this machine: the stamp, or the
@@ -137,6 +194,12 @@ make_decl() {
     fi
     make -C "$DOTFILES_DIR" -s --no-print-directory "print-$1"
 }
+
+# The stamp a green base run writes (the directory already exists for the
+# tmux build stamp), declared in the Makefile (BASE_STAMP) and read
+# through the bridge so the status target names the same path.
+# BOOTSTRAP_BASE_STAMP overrides for tests.
+BASE_STAMP="${BOOTSTRAP_BASE_STAMP:-$(make_decl BASE_STAMP)}"
 
 # Print the plan preview of the phase surfaces: exactly what this mode's
 # phase deploys and what each per-tool AI install runs, resolved from the
@@ -363,9 +426,29 @@ step_zsh() {
 
     # SKIP_CHSH=1 (set by the Docker build) opts out: chsh does not work
     # inside a container.
-    if [ "${SKIP_CHSH:-0}" != "1" ] && [ "${SHELL:-}" != "$(command -v zsh)" ]; then
-        echo "  Setting zsh as default shell..."
-        chsh -s "$(command -v zsh)"
+    if [ "${SKIP_CHSH:-0}" != "1" ]; then
+        local zsh_bin login_shell
+        zsh_bin="$(command -v zsh)"
+        # The readback below arbitrates the outcome, so the attempt is
+        # allowed to fail without failing the step: a re-run from a
+        # pre-re-login session can hit the chsh password prompt while
+        # the passwd entry already holds zsh, and that is already the
+        # desired end state.
+        if [ "${SHELL:-}" != "$zsh_bin" ]; then
+            echo "  Setting zsh as default shell..."
+            chsh -s "$zsh_bin" || echo "  chsh attempt failed; confirming the passwd entry instead"
+        fi
+        # Effect confirmation: judge the passwd entry, not the attempt,
+        # and print the guidance the fresh-machine run was missing.
+        login_shell="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7 || true)"
+        if [ "$login_shell" = "$zsh_bin" ]; then
+            echo "  Confirmed: the login shell is $login_shell"
+            echo "  For the new shell to take effect: log out and back in, and restart any running tmux server (tmux kill-server); a server captures its starting session's shell once."
+        else
+            echo "  ERROR: the login shell is ${login_shell:-unset}, expected $zsh_bin" >&2
+            echo "  Fix manually: chsh -s \"$zsh_bin\"  (chsh prompts for your login password)" >&2
+            return 1
+        fi
     fi
 }
 
@@ -730,7 +813,7 @@ tool_steps() {
         opencode) make_decl TOOL_OPENCODE_STEPS ;;
         claude)   make_decl TOOL_CLAUDE_STEPS ;;
         pi)       make_decl TOOL_PI_STEPS ;;
-        *) echo "Unknown AI tool: $1 (expected opencode, claude, or pi)" >&2; return 1 ;;
+        *) echo "Unknown AI tool: $1 (valid: $AI_TOOLS)" >&2; return 1 ;;
     esac
 }
 
@@ -846,12 +929,19 @@ step_verify() {
         # base end state, so a fresh make bootstrap is provably AI-free.
         # A machine that later added AI skips this block and does not
         # false-fail on base re-runs.
-        if ! ai_markers_present; then
+        #
+        # The helper names ride the Makefile's AI_HELPERS derivation
+        # through the bridge; a failed or empty read is a repo-state
+        # error and fails the step instead of silently reporting the
+        # markers absent.
+        local ai_helpers p h
+        ai_helpers=$(make_decl AI_HELPERS) \
+            || { echo "  ERROR: AI_HELPERS declaration read failed (repo-state error, not an install failure); fix the Makefile and re-run" >&2; return 1; }
+        [ -n "$ai_helpers" ] \
+            || { echo "  ERROR: AI_HELPERS resolved empty; the agents package has no helpers (repo-state error)" >&2; return 1; }
+        if ! ai_markers_present "$ai_helpers"; then
             echo "  AI-free base end state:"
-            local p
-            for p in "$HOME/.agents" "$HOME/.config/opencode" "$HOME/.claude" \
-                     "$HOME/.local/bin/oc-continue" "$HOME/.local/bin/pi-continue" \
-                     "$HOME/.local/bin/task-metrics" "$HOME/.local/bin/tasks"; do
+            for p in "$HOME/.agents" "$HOME/.config/opencode" "$HOME/.claude"; do
                 if [ -e "$p" ] || [ -L "$p" ]; then
                     echo "    ✗ AI artifact present: $p"
                     missing+=("$p")
@@ -859,10 +949,19 @@ step_verify() {
                     echo "    ✓ no $p"
                 fi
             done
-            for p in oc-continue pi-continue task-metrics tasks; do
-                if command -v "$p" >/dev/null 2>&1; then
-                    echo "    ✗ AI helper on PATH: $p"
+            for h in $ai_helpers; do
+                p="$HOME/.local/bin/$h"
+                if [ -e "$p" ] || [ -L "$p" ]; then
+                    echo "    ✗ AI artifact present: $p"
                     missing+=("$p")
+                else
+                    echo "    ✓ no $p"
+                fi
+            done
+            for h in $ai_helpers; do
+                if command -v "$h" >/dev/null 2>&1; then
+                    echo "    ✗ AI helper on PATH: $h"
+                    missing+=("$h")
                 fi
             done
         fi
@@ -910,9 +1009,6 @@ echo -e "${GREEN}║               Dev Environment Setup & Update               
 echo -e "${GREEN}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
-WANT_OPENCODE=0
-WANT_CLAUDE=0
-WANT_PI=0
 if [ "$BOOTSTRAP_MODE" = base ]; then
     if [ "$BOOTSTRAP_PLAN" = "1" ]; then print_plan_surfaces; fi
     run_step "Stow dotfiles"          step_stow
@@ -950,22 +1046,27 @@ else
             opencode) WANT_OPENCODE=1 ;;
             claude)   WANT_CLAUDE=1 ;;
             pi)       WANT_PI=1 ;;
-            *) echo "Unknown tool: $BOOTSTRAP_TOOL (expected opencode, claude, pi)" >&2; exit 2 ;;
+            *) echo "Unknown tool: $BOOTSTRAP_TOOL (valid: $AI_TOOLS)" >&2; exit 2 ;;
         esac
         echo "  Per-tool install: $BOOTSTRAP_TOOL"
+    elif [ -n "$BOOTSTRAP_TOOLS" ]; then
+        echo "  Tools selection: $BOOTSTRAP_TOOLS (explicit, no prompts)"
     else
+        # Interactive selection. The non-interactive default is no at all
+        # three prompts, so a piped run without --tools selects nothing
+        # (fail-safe); scripted runs pass --tools instead.
         print_step "Optional tools"
         if command -v opencode &>/dev/null; then q="Update OpenCode?"; else q="Install OpenCode?"; fi
-        if prompt_yes_no "$q"; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
+        if prompt_yes_no "$q" n; then WANT_OPENCODE=1; else WANT_OPENCODE=0; fi
         if command -v claude &>/dev/null; then q="Update Claude Code?"; else q="Install Claude Code?"; fi
-        if prompt_yes_no "$q"; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
+        if prompt_yes_no "$q" n; then WANT_CLAUDE=1; else WANT_CLAUDE=0; fi
         # pi is host-only: SKIP_CHSH=1 (the container-build marker, see step_zsh)
         # forces it off instead of prompting.
         if [ "${SKIP_CHSH:-0}" = "1" ]; then
             WANT_PI=0
         else
             if command -v pi &>/dev/null; then q="Update pi?"; else q="Install pi?"; fi
-            if prompt_yes_no "$q"; then WANT_PI=1; else WANT_PI=0; fi
+            if prompt_yes_no "$q" n; then WANT_PI=1; else WANT_PI=0; fi
         fi
     fi
     echo ""

@@ -38,8 +38,9 @@ CMD ["/bin/zsh"]
 # The AI image is a second stage over the tagged base image, so the two
 # share layers and the base bootstrap runs exactly once; this stage's
 # only work is the AI phase, whose gate consumes the stamp the base
-# stage's green run left. Build it only through `make build-ai`, which
-# builds and tags the base image first.
+# stage's green run left, and it selects its tools explicitly through
+# --tools so the image never rides the prompt default. Build it only
+# through `make build-ai`, which builds and tags the base image first.
 FROM base_dev:latest AS ai
 
-RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh --ai
+RUN DEBIAN_FRONTEND=noninteractive SKIP_CHSH=1 ./bootstrap/setup.sh --ai --tools="opencode claude"
