@@ -20,7 +20,29 @@ STOW_TARGET   := $(HOME)
 # declared here: the declarations own the phase surfaces, setup.sh owns
 # the interleaved step logic (NVM reloads, WANT_* selection).
 BASE_PACKAGES := shell tmux isort
-AI_PACKAGES := shell agents
+
+# The AI phase stows the agents package only. shell in the AI stow set was
+# a vestige of the pre-split layout: a no-op on stamp-admitted machines
+# (the base phase already deployed it) and a wrong-phase failure on
+# clobbered ones (stow aborts at a foreign ~/.zshrc inside the AI phase,
+# and the remediation, clean-stow-base-shell, belongs to the base phase).
+# The manual-stow fallback loses nothing by the drop: its admission
+# signature is a ~/.zshrc symlink resolving into a shell package, so
+# every fallback-admitted machine carries the shell deployment by
+# definition.
+AI_PACKAGES := agents
+
+# The base-completion stamp: setup.sh writes it on a green base run and
+# gates every AI entry point on it; the status target reads the same
+# declaration rather than restating the path.
+BASE_STAMP := $(HOME)/.local/state/dotfiles/bootstrap-base-done
+
+# The AI helper names, derived from the agents package itself: the single
+# home of the helper-name surface. setup.sh's marker probe, the base-verify
+# AI-free loops, test-split.sh's scans, and the AI_DEPLOYED probe below
+# read this derivation (directly or through the print bridge), so a helper
+# added under agents/.local/bin moves every consumer at once.
+AI_HELPERS := $(notdir $(wildcard agents/.local/bin/*))
 
 # Per-tool AI surfaces: the stow package carrying the tool's config, and
 # the setup.sh step functions each install target runs, in execution
@@ -72,7 +94,7 @@ PI_AGENTS_GENERATOR := $(CURDIR)/pi/generate-pi-agents.sh
 # pi AGENTS.md generator (compiled from the opencode rules)
 AGENTS_MD_GENERATOR := $(CURDIR)/pi/generate-agents-md.sh
 
-.PHONY: all stow unstow restow dry-run install uninstall run build help bootstrap verify
+.PHONY: all stow unstow restow dry-run status install uninstall run build help bootstrap verify
 .PHONY: bootstrap-ai stow-base stow-ai clean-stow-base clean-stow-base-shell restow-base-shell build-ai run-ai check-bootstrap install-opencode install-claude install-pi clean-stow-opencode
 .PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
 .PHONY: stow-claudecode sync-pi-agents test-pi-agents pin-manager-body sync-agents-md test-agents-md
@@ -189,6 +211,99 @@ dry-run:
 		printf '\n=== %s ===\n' "$$pkg"; \
 		stow -n -v --no-folding -t $(STOW_TARGET) $$pkg 2>&1 || true; \
 	done
+
+# ── Live-state status ─────────────────────────────────────────────────────────
+# Read-only report of the machine's actual deployment state: the base
+# phase evidence (the stamp or the manual-stow fallback), the AI markers
+# through the AI_HELPERS derivation, per-tool presence, per-package link
+# resolution across every stow package, and the phase-aware completeness
+# verdict test-links scopes. HOME is overridable on the command line so
+# fixtures can pin the scoping shapes. Nothing writes: the recipe only
+# reads state, and the link-resolution walk honors the same stow ignore
+# lists as the test-links completeness check.
+status:
+	@echo "Dotfiles deployment status (read-only; HOME=$(HOME)):"
+	@echo "  Base phase:"
+	@if [ -f "$(BASE_STAMP)" ]; then \
+		echo "    stamp: present"; \
+	else \
+		echo "    stamp: absent"; \
+	fi
+	@if [ -L "$(HOME)/.zshrc" ]; then \
+		resolved="$$(readlink -f "$(HOME)/.zshrc" 2>/dev/null)" || resolved=""; \
+		case "$$resolved" in */shell/.zshrc) echo "    manual-stow fallback: deployed (~/.zshrc resolves into a shell package)";; *) echo "    manual-stow fallback: absent";; esac; \
+	else \
+		echo "    manual-stow fallback: absent"; \
+	fi
+	@echo "  AI markers:"
+	@if [ -e "$(HOME)/.agents" ]; then \
+		echo "    ~/.agents tree: present"; \
+	else \
+		echo "    ~/.agents tree: absent"; \
+	fi
+	@for h in $(AI_HELPERS); do \
+		if [ -e "$(HOME)/.local/bin/$$h" ]; then \
+			echo "    helper $$h: deployed"; \
+		else \
+			echo "    helper $$h: not deployed"; \
+		fi; \
+	done
+	@echo "  Tools:"
+	@for t in opencode claude pi; do \
+		if command -v $$t >/dev/null 2>&1; then \
+			echo "    $$t: present"; \
+		else \
+			echo "    $$t: absent"; \
+		fi; \
+	done
+	@results=""; \
+	for pkg in $(STOW_PACKAGES_ALL); do \
+		if [ ! -d "$$pkg" ]; then \
+			echo "    $$pkg: package directory missing from the repo"; \
+			continue; \
+		fi; \
+		local_ignores=""; \
+		if [ -f "$$pkg/.stow-local-ignore" ]; then \
+			local_ignores=$$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$$/d' "$$pkg/.stow-local-ignore" | paste -sd '|' -); \
+		fi; \
+		ignore_re="$(STOW_DEFAULT_IGNORE_REGEX)$${local_ignores:+|$$local_ignores}"; \
+		total=$$(find "$$pkg" \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re" | wc -l); \
+		missing=$$(find "$$pkg" \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re" | while IFS= read -r rel; do \
+			{ [ -e "$(HOME)/$$rel" ] || [ -L "$(HOME)/$$rel" ]; } || printf '%s\n' "$$rel"; \
+		done | wc -l); \
+		results="$$results $$pkg=$$missing/$$total"; \
+	done; \
+	echo "  Package links:"; \
+	for entry in $$results; do \
+		pkg=$${entry%%=*}; counts=$${entry#*=}; missing=$${counts%%/*}; total=$${counts#*/}; \
+		if [ "$$total" -eq 0 ]; then \
+			echo "    $$pkg: no deployable files found"; \
+		elif [ "$$missing" -eq 0 ]; then \
+			echo "    $$pkg: complete ($$total/$$total resolve)"; \
+		elif [ "$$missing" -eq "$$total" ]; then \
+			echo "    $$pkg: not deployed (0/$$total resolve)"; \
+		else \
+			echo "    $$pkg: partial ($$((total - missing))/$$total resolve, $$missing missing)"; \
+		fi; \
+	done; \
+	echo "  Verdict:"; \
+	if [ -n "$(AI_DEPLOYED)" ]; then \
+		echo "    AI phase deployed; completeness scope: $(STOW_PACKAGES)"; \
+		scope="$(STOW_PACKAGES)"; \
+	else \
+		echo "    base-only machine; completeness scope: $(BASE_PACKAGES)"; \
+		scope="$(BASE_PACKAGES)"; \
+	fi; \
+	incomplete=""; \
+	for entry in $$results; do \
+		pkg=$${entry%%=*}; counts=$${entry#*=}; missing=$${counts%%/*}; \
+		case " $$scope " in *" $$pkg "*) [ "$$missing" -gt 0 ] && incomplete="$$incomplete $$pkg";; esac; \
+	done; \
+	if [ -z "$$incomplete" ]; then \
+		echo "    completeness: complete"; \
+	else \
+		echo "    completeness: incomplete ($$incomplete missing from deployment; run 'make stow' or 'make restow')"; \
+	fi
 
 # Remove the opencode-owned deployment paths external tools clobber in
 # place (the stow-owned links the opencode v2 migration rename-replaces;
@@ -308,8 +423,13 @@ sync-agents-md:
 bootstrap:
 	@./bootstrap/setup.sh
 
+# AI bootstrap; TOOLS="pi claude" composes the named per-tool flows in
+# one setup.sh run with no prompts. An explicitly empty TOOLS refuses at
+# setup.sh's argument check instead of silently falling back to the
+# prompt flow; omit TOOLS for the interactive selection, whose
+# non-interactive default is no at every prompt.
 bootstrap-ai:
-	@./bootstrap/setup.sh --ai
+	@./bootstrap/setup.sh --ai$(if $(filter command line environment,$(origin TOOLS)), --tools='$(TOOLS)')
 
 install-opencode:
 	@./bootstrap/setup.sh --ai --tool=opencode
@@ -470,13 +590,13 @@ verify-inner: lint-corpus test-gate-wiring test-smoke check-bootstrap test-task-
 	@echo ""
 	@echo "Container verification suite passed!"
 
-# AI deployment markers: an agents tree or the deployed tasks CLI means
-# the machine opted into the AI phase at some point. When both are
-# absent, test-links scopes the completeness walk to exactly the
-# packages stow-base deploys, so a base-only machine passes its own
-# verifier; otherwise the full walk runs. Overridable on the command
-# line so the split test can pin both branches.
-AI_DEPLOYED := $(shell [ -e "$(HOME)/.agents" ] || [ -e "$(HOME)/.local/bin/tasks" ] && echo 1)
+# AI deployment markers: an agents tree or any deployed helper link (the
+# AI_HELPERS derivation) means the machine opted into the AI phase at
+# some point. When both are absent, test-links scopes the completeness
+# walk to exactly the packages stow-base deploys, so a base-only machine
+# passes its own verifier; otherwise the full walk runs. Overridable on
+# the command line so the split test can pin both branches.
+AI_DEPLOYED := $(shell [ -e "$(HOME)/.agents" ] && echo 1 || for h in $(AI_HELPERS); do if [ -e "$(HOME)/.local/bin/$$h" ]; then echo 1; break; fi; done)
 TEST_LINK_PACKAGES := $(if $(AI_DEPLOYED),$(STOW_PACKAGES),$(BASE_PACKAGES))
 
 # Test deployment completeness and that all expected symlinks exist
@@ -710,7 +830,8 @@ help:
 	@echo "Setup Commands:"
 	@echo "  make install     - Symlink all configs"
 	@echo "  make bootstrap   - Base development environment (no AI installs)"
-	@echo "  make bootstrap-ai - Add/update AI tools and configs"
+	@echo "  make bootstrap-ai - Add/update AI tools and configs (TOOLS=\"pi claude\" selects tools explicitly, no prompts)"
+	@echo "  make status      - Report the live deployment state (base stamp, AI markers, tools, package links)"
 	@echo "  make install-opencode - Install opencode + config (base stamp required)"
 	@echo "  make install-claude   - Install Claude Code + config (base stamp required)"
 	@echo "  make install-pi       - Install the pi coding agent (base stamp required)"
@@ -720,7 +841,7 @@ help:
 	@echo "  make uninstall   - Remove all symlinks"
 	@echo ""
 	@echo "Stow Commands:"
-	@echo "  make stow        - Symlink stow packages"
+	@echo "  make stow        - Symlink ALL applicable packages at once (the whole deployment; phase-scoped alternatives: make stow-base, make bootstrap-ai)"
 	@echo "  make unstow      - Remove stow symlinks"
 	@echo "  make restow      - Update symlinks (unstow + stow)"
 	@echo "  make dry-run     - Preview what would be stowed"
