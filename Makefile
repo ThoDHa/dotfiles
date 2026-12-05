@@ -257,22 +257,7 @@ status:
 		fi; \
 	done
 	@results=""; \
-	for pkg in $(STOW_PACKAGES_ALL); do \
-		if [ ! -d "$$pkg" ]; then \
-			echo "    $$pkg: package directory missing from the repo"; \
-			continue; \
-		fi; \
-		local_ignores=""; \
-		if [ -f "$$pkg/.stow-local-ignore" ]; then \
-			local_ignores=$$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$$/d' "$$pkg/.stow-local-ignore" | paste -sd '|' -); \
-		fi; \
-		ignore_re="$(STOW_DEFAULT_IGNORE_REGEX)$${local_ignores:+|$$local_ignores}"; \
-		total=$$(find "$$pkg" \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re" | wc -l); \
-		missing=$$(find "$$pkg" \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re" | while IFS= read -r rel; do \
-			{ [ -e "$(HOME)/$$rel" ] || [ -L "$(HOME)/$$rel" ]; } || printf '%s\n' "$$rel"; \
-		done | wc -l); \
-		results="$$results $$pkg=$$missing/$$total"; \
-	done; \
+	$(call deploy_completeness_walk,$(STOW_PACKAGES_ALL),report); \
 	echo "  Package links:"; \
 	for entry in $$results; do \
 		pkg=$${entry%%=*}; counts=$${entry#*=}; missing=$${counts%%/*}; total=$${counts#*/}; \
@@ -516,36 +501,86 @@ EXPECTED_SKILLS := $(foreach d,$(wildcard agents/.agents/skills/*),$(notdir $(d)
 # directory entry itself.
 STOW_DEFAULT_IGNORE_REGEX := (^|/)(\.stow-local-ignore|CVS|RCS|SCCS|\.git|\.gitignore|\.gitmodules|\.gitattributes|\.cvsignore|\.cvsrc|\.svn|\.arch-ids|\{arch\}|=BUILD|=DEPS|=CHECKIN|=template|\.bzr|\.bzrignore|\.hg|\.hgignore|_darcs)(/|$$)
 
-# Check deployment completeness: every file stow would deploy from the
-# stowed packages must exist under the stow target. Repo-to-target
-# direction only, so pre-existing unmanaged files at the target never
-# fail this check. Honors each package's .stow-local-ignore regexes,
-# scoped to that package's own walk, alongside stow's default ignores.
-# $(call check_deploy_completeness, PACKAGES)
-define check_deploy_completeness
-@echo "  Checking deployment completeness..."; \
+# The shared deployment-completeness walk: one implementation of stow's
+# per-package ignore semantics serving both consumers, the status walk
+# and check_deploy_completeness, so the two targets cannot disagree.
+# Per package it checks the directory, assembles the local ignore list
+# through the sed and paste transform, composes ignore_re from
+# STOW_DEFAULT_IGNORE_REGEX plus the package's local ignores, validates
+# the assembled regex unconditionally (an invalid regex is a hard
+# failure in both modes, so neither consumer can false-green it),
+# captures the filtered relative paths in a single find pass; report
+# mode derives both counts from that captured list (POSIX sh scopes
+# while-in-pipeline counters to a subshell, so the list is captured
+# rather than recounted on the filesystem), and fail mode iterates it
+# for the missing-path probe. MODE carries exactly the
+# consumers' divergence: 'fail' exits 1 on the first missing path with
+# the remediation hint, the test-links contract; 'report' accumulates
+# pkg=missing/total into the caller's results variable and continues,
+# the status contract, whose missing-directory note is part of that
+# report. Package paths are quoted uniformly; the glued redirects and
+# the command-substitution capture keep the make -n status dry-run free
+# of write commands and redirect sequences, the split test's read-only
+# pins.
+# $(call deploy_completeness_walk, PACKAGES, MODE)
+define deploy_completeness_walk
 for pkg in $(1); do \
-    [ -d "$$pkg" ] || { echo "FAIL: package directory '$$pkg' missing from the repo"; exit 1; }; \
+    if [ ! -d "$$pkg" ]; then \
+        if [ '$(2)' = 'fail' ]; then \
+            echo "FAIL: package directory '$$pkg' missing from the repo"; \
+            exit 1; \
+        fi; \
+        echo "    $$pkg: package directory missing from the repo"; \
+        continue; \
+    fi; \
     local_ignores=''; \
-    if [ -f $$pkg/.stow-local-ignore ]; then \
-        local_ignores=$$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$$/d' $$pkg/.stow-local-ignore | paste -sd '|' -); \
+    if [ -f "$$pkg/.stow-local-ignore" ]; then \
+        local_ignores=$$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$$/d' "$$pkg/.stow-local-ignore" | paste -sd '|' -); \
     fi; \
     ignore_re="$(STOW_DEFAULT_IGNORE_REGEX)$${local_ignores:+|$$local_ignores}"; \
     echo '' | grep -E "$$ignore_re" >/dev/null 2>&1; \
     if [ $$? -gt 1 ]; then \
         echo "FAIL: invalid ignore regex for $$pkg: $$ignore_re" && exit 1; \
     fi; \
-    find $$pkg \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re" | \
-    while IFS= read -r rel; do \
-        deployed=$(STOW_TARGET)/$$rel; \
-        if [ ! -e "$$deployed" ] && [ ! -L "$$deployed" ]; then \
-            echo "FAIL: $$deployed missing from deployment (repo: $$pkg/$$rel; stale stow links)"; \
-            echo "      Run 'make stow' or 'make restow' to deploy it."; \
-            exit 1; \
+    walk_list=$$(find "$$pkg" \( -type f -o -type l \) | sed "s|^$$pkg/||" | grep -Ev "$$ignore_re"); \
+    if [ '$(2)' = 'fail' ]; then \
+        if [ -n "$$walk_list" ]; then \
+            printf '%s\n' "$$walk_list" | while IFS= read -r rel; do \
+                deployed="$(STOW_TARGET)/$$rel"; \
+                if [ ! -e "$$deployed" ] && [ ! -L "$$deployed" ]; then \
+                    echo "FAIL: $$deployed missing from deployment (repo: $$pkg/$$rel; stale-stow-links)"; \
+                    echo "      Run 'make stow' or 'make restow' to deploy it."; \
+                    exit 1; \
+                fi; \
+            done || exit 1; \
         fi; \
-    done || exit 1; \
-    echo "    $$pkg OK"; \
+        echo "    $$pkg OK"; \
+    else \
+        total=0; \
+        if [ -n "$$walk_list" ]; then \
+            total=$$(printf '%s\n' "$$walk_list" | wc -l); \
+        fi; \
+        missing=0; \
+        if [ -n "$$walk_list" ]; then \
+            missing=$$(printf '%s\n' "$$walk_list" | while IFS= read -r rel; do \
+                { [ -e "$(STOW_TARGET)/$$rel" ] || [ -L "$(STOW_TARGET)/$$rel" ]; } || printf '%s\n' "$$rel"; \
+            done | wc -l); \
+        fi; \
+        results="$$results $$pkg=$$missing/$$total"; \
+    fi; \
 done
+endef
+
+# Check deployment completeness: every file stow would deploy from the
+# stowed packages must exist under the stow target. Repo-to-target
+# direction only, so pre-existing unmanaged files at the target never
+# fail this check. The fail-mode entry point over the shared walk
+# above; the banner and the per-package OK lines are this consumer's
+# surface, the walk owns the semantics.
+# $(call check_deploy_completeness, PACKAGES)
+define check_deploy_completeness
+@echo "  Checking deployment completeness..."; \
+$(call deploy_completeness_walk,$(1),fail)
 endef
 
 # Corpus gates that ride every suite target (the 10-3 gate-list gap):

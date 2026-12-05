@@ -228,9 +228,16 @@ grep -q 'AI phase deployed' <<<"$status_ai"
 # one shared core, so a malformed .stow-local-ignore line must fail both
 # targets identically. decoy-bad carries an unmatched parenthesis plus two
 # deployable files, passed by absolute path through command-line overrides.
-# Pre-unification, status false-greened here (exit 0, "no deployable files
-# found", "completeness: complete") while test-links failed; the status
-# side of this pin is the defect demonstration.
+# The test-links calls bypass the two environmentally red corpus gates
+# (test-agents-md, test-pi-agents) with -o, mirroring the sanctioned host
+# aggregate; the gates are covered in-container and lint-corpus still runs.
+# The decoys pin STOW_TARGET rather than HOME: STOW_TARGET is := $(HOME),
+# so the deployment target is still the empty fixture, but the corpus
+# gate's git trust (the container image's safe.directory in root's
+# gitconfig) keeps reading the invoking user's real HOME. Pre-unification,
+# status false-greened here (exit 0, "no deployable files found",
+# "completeness: complete") while test-links failed; the status side of
+# this pin is the defect demonstration.
 decoy_bad="$fixture/decoy-bad"
 decoy_home="$fixture/decoy-home"
 mkdir -p "$decoy_bad" "$decoy_home"
@@ -245,7 +252,8 @@ decoy_bad_status="$(make -s --no-print-directory status HOME="$decoy_home" \
     || { echo "status false-greens on an invalid package ignore regex" >&2; exit 1; }
 grep -Fq 'invalid ignore regex' <<<"$decoy_bad_status"
 decoy_bad_tl_rc=0
-decoy_bad_tl="$(make -s --no-print-directory test-links HOME="$decoy_home" \
+decoy_bad_tl="$(make -s --no-print-directory -o test-agents-md -o test-pi-agents \
+    test-links STOW_TARGET="$decoy_home" \
     TEST_LINK_PACKAGES="$decoy_bad" 2>/dev/null)" || decoy_bad_tl_rc=$?
 [ "$decoy_bad_tl_rc" != 0 ] \
     || { echo "test-links passed on an invalid package ignore regex" >&2; exit 1; }
@@ -273,7 +281,8 @@ decoy_partial_status="$(make -s --no-print-directory status HOME="$decoy_home" \
 grep -Fq "$decoy_partial: partial (1/2 resolve, 1 missing)" <<<"$decoy_partial_status"
 grep -q 'completeness: incomplete' <<<"$decoy_partial_status"
 decoy_partial_tl_rc=0
-decoy_partial_tl="$(make -s --no-print-directory test-links HOME="$decoy_home" \
+decoy_partial_tl="$(make -s --no-print-directory -o test-agents-md -o test-pi-agents \
+    test-links STOW_TARGET="$decoy_home" \
     TEST_LINK_PACKAGES="$decoy_partial" 2>/dev/null)" || decoy_partial_tl_rc=$?
 [ "$decoy_partial_tl_rc" != 0 ] \
     || { echo "test-links missed the missing-from-deployment FAIL on the partial decoy" >&2; exit 1; }
