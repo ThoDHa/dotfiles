@@ -432,7 +432,7 @@ step_nvm() {
     echo "  Installing Node.js LTS..."
     nvm install --lts
     nvm install-latest-npm
-    npm install -g neovim tree-sitter-cli
+    npm install -g neovim tree-sitter-cli@latest --allow-scripts=tree-sitter-cli
 }
 
 step_neovim() {
