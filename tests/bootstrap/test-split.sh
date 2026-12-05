@@ -224,6 +224,69 @@ status_ai="$(make -s --no-print-directory status HOME="$fixture_ai")"
 grep -q 'helper .*: deployed' <<<"$status_ai"
 grep -q 'AI phase deployed' <<<"$status_ai"
 
+# Walk parity: the status walk and the test-links completeness check run
+# one shared core, so a malformed .stow-local-ignore line must fail both
+# targets identically. decoy-bad carries an unmatched parenthesis plus two
+# deployable files, passed by absolute path through command-line overrides.
+# Pre-unification, status false-greened here (exit 0, "no deployable files
+# found", "completeness: complete") while test-links failed; the status
+# side of this pin is the defect demonstration.
+decoy_bad="$fixture/decoy-bad"
+decoy_home="$fixture/decoy-home"
+mkdir -p "$decoy_bad" "$decoy_home"
+printf '(\n' > "$decoy_bad/.stow-local-ignore"
+: > "$decoy_bad/file-a"
+: > "$decoy_bad/file-b"
+decoy_bad_status_rc=0
+decoy_bad_status="$(make -s --no-print-directory status HOME="$decoy_home" \
+    STOW_PACKAGES_ALL="$decoy_bad" STOW_PACKAGES="$decoy_bad" AI_DEPLOYED=1 \
+    2>/dev/null)" || decoy_bad_status_rc=$?
+[ "$decoy_bad_status_rc" != 0 ] \
+    || { echo "status false-greens on an invalid package ignore regex" >&2; exit 1; }
+grep -Fq 'invalid ignore regex' <<<"$decoy_bad_status"
+decoy_bad_tl_rc=0
+decoy_bad_tl="$(make -s --no-print-directory test-links HOME="$decoy_home" \
+    TEST_LINK_PACKAGES="$decoy_bad" 2>/dev/null)" || decoy_bad_tl_rc=$?
+[ "$decoy_bad_tl_rc" != 0 ] \
+    || { echo "test-links passed on an invalid package ignore regex" >&2; exit 1; }
+grep -Fq 'invalid ignore regex' <<<"$decoy_bad_tl"
+
+# Fail-versus-report modes: one walk, two contracts. decoy-partial carries
+# a valid ignore line, one ignored file, one file deployed into the fixture
+# HOME, and one absent file. test-links fails on the first missing path;
+# status reports the partial counts and exits 0, because ordinary
+# incompleteness is a report, not a failure. The explicit status exit-code
+# check closes the gap the command-substitution shape pins leave open.
+decoy_partial="$fixture/decoy-partial"
+mkdir -p "$decoy_partial"
+printf 'ignored-file\n' > "$decoy_partial/.stow-local-ignore"
+: > "$decoy_partial/deployed-file"
+: > "$decoy_partial/missing-file"
+: > "$decoy_partial/ignored-file"
+: > "$decoy_home/deployed-file"
+decoy_partial_status_rc=0
+decoy_partial_status="$(make -s --no-print-directory status HOME="$decoy_home" \
+    STOW_PACKAGES_ALL="$decoy_partial" STOW_PACKAGES="$decoy_partial" AI_DEPLOYED=1 \
+    2>/dev/null)" || decoy_partial_status_rc=$?
+[ "$decoy_partial_status_rc" -eq 0 ] \
+    || { echo "status must exit 0 when its report is merely incomplete" >&2; exit 1; }
+grep -Fq "$decoy_partial: partial (1/2 resolve, 1 missing)" <<<"$decoy_partial_status"
+grep -q 'completeness: incomplete' <<<"$decoy_partial_status"
+decoy_partial_tl_rc=0
+decoy_partial_tl="$(make -s --no-print-directory test-links HOME="$decoy_home" \
+    TEST_LINK_PACKAGES="$decoy_partial" 2>/dev/null)" || decoy_partial_tl_rc=$?
+[ "$decoy_partial_tl_rc" != 0 ] \
+    || { echo "test-links missed the missing-from-deployment FAIL on the partial decoy" >&2; exit 1; }
+grep -q 'missing from deployment' <<<"$decoy_partial_tl"
+
+# Single-pass walk: the status dry-run carries exactly one find
+# invocation per package walk, down from two pre-unification. The
+# dry-run prints the loop text once, so the static count is the
+# per-package count.
+find_count="$(grep -c 'find ' <<<"$status_dry" || true)"
+[ "$find_count" -eq 1 ] \
+    || { echo "make -n status carries $find_count find invocations in the walk; it must be single-pass" >&2; exit 1; }
+
 # Image wiring: build-ai builds the base image first (the dependency the
 # FROM stage requires), the Dockerfile's second stage layers the AI phase
 # over the tagged base image, and verify guards the image instead of
