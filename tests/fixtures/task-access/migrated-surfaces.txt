@@ -19,6 +19,7 @@
 
 agents/.agents/skills/task-files/SKILL.md
 agents/.agents/skills/delegation/SKILL.md
+docs/task-files-reference.md
 opencode/.config/opencode/agents/planner.md @planner
 opencode/.config/opencode/agents/reviewer.md @reviewer
 opencode/.config/opencode/agents/worker.md @worker

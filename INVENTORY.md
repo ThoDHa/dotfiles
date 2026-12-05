@@ -35,9 +35,10 @@ opencode/.config/opencode/rules/core.md
 opencode/.config/opencode/rules/execution-standards.md
 opencode/.config/opencode/rules/qhaway-memory.md
 
-## Corpus docs (4)
+## Corpus docs (5)
 
 README.md
 claudecode/.claude/CLAUDE.md
+docs/task-files-reference.md
 opencode/DESIGN.md
 pi/DESIGN.md
