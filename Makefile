@@ -520,8 +520,10 @@ STOW_DEFAULT_IGNORE_REGEX := (^|/)(\.stow-local-ignore|CVS|RCS|SCCS|\.git|\.giti
 # the status contract, whose missing-directory note is part of that
 # report. Package paths are quoted uniformly; the glued redirects and
 # the command-substitution capture keep the make -n status dry-run free
-# of write commands and redirect sequences, the split test's read-only
-# pins.
+# of write commands and redirect sequences, and the split test's
+# read-only pins strip the dry-run's double-quoted literals before
+# scanning, so fail-mode message wording (the diagnosis prose) stays
+# outside the pins.
 # $(call deploy_completeness_walk, PACKAGES, MODE)
 define deploy_completeness_walk
 for pkg in $(1); do \
@@ -548,7 +550,7 @@ for pkg in $(1); do \
             printf '%s\n' "$$walk_list" | while IFS= read -r rel; do \
                 deployed="$(STOW_TARGET)/$$rel"; \
                 if [ ! -e "$$deployed" ] && [ ! -L "$$deployed" ]; then \
-                    echo "FAIL: $$deployed missing from deployment (repo: $$pkg/$$rel; stale-stow-links)"; \
+                    echo "FAIL: $$deployed missing from deployment (repo: $$pkg/$$rel; stale stow links)"; \
                     echo "      Run 'make stow' or 'make restow' to deploy it."; \
                     exit 1; \
                 fi; \
