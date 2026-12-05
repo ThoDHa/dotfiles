@@ -26,7 +26,8 @@
 #   6. line budgets           per-file agent budgets (manager 385,
 #                             worker 130, verifier 120, reviewer 152,
 #                             planner 125, advisor 95, scout 105), rules 190,
-#                             SKILL.md 935, README/DESIGN under 335;
+#                             SKILL.md 396, README/DESIGN under 335,
+#                             task-files reference 625;
 #                             this enumeration is parsed and compared
 #                             against the map, failing on disagreement
 #   7. shell rule identity    the planner and advisor permissions lists
@@ -103,7 +104,7 @@ RULES_SCOPE="opencode/.config/opencode/rules"
 INVENTORY="INVENTORY.md"
 MAKEFILE="Makefile"
 DESIGN_ROLES_FILE="opencode/DESIGN.md"
-CORPUS_SCOPES=("$SKILL_SCOPE" "$AGENTS_SCOPE" "$RULES_SCOPE" "README.md" "opencode/DESIGN.md" "pi/DESIGN.md" "$INVENTORY")
+CORPUS_SCOPES=("$SKILL_SCOPE" "$AGENTS_SCOPE" "$RULES_SCOPE" "README.md" "opencode/DESIGN.md" "pi/DESIGN.md" "docs/task-files-reference.md" "$INVENTORY")
 
 # The corpus-docs class names no directory in its heading; the parser
 # marks it with this placeholder and the membership check switches to
@@ -140,8 +141,13 @@ CORPUS_DOCS_DIR="."
 # without an entry, or an entry without a tracked file, fails the
 # budget check.
 BUDGET_RULE_LINES=190
-BUDGET_SKILL_LINES=935
+BUDGET_SKILL_LINES=396
 BUDGET_CORPUS_DOC_LINES=335
+# Per-file budget for the human task-files reference (docs/): set at the
+# TASKS-6-1 split from the reference's measured post-split state (565
+# lines) with the registry headroom formula below (ten percent, rounded
+# up to a multiple of 5, so 60), like the agent files' per-file entries.
+BUDGET_TASK_FILES_REFERENCE_LINES=625
 declare -A BUDGET_AGENT_FILE_LINES=(
 	[opencode/.config/opencode/agents/manager.md]=385
 	[opencode/.config/opencode/agents/worker.md]=130
@@ -529,11 +535,12 @@ check_budget_header_truth() {
 	' "$self_file")"
 	joined="${joined//$'\n'/ }"
 	for needle in manager worker verifier reviewer planner advisor scout \
-		rules "SKILL.md" "README/DESIGN under"; do
+		rules "SKILL.md" "README/DESIGN under" "task-files reference"; do
 		case "$needle" in
 			rules) expected=$BUDGET_RULE_LINES ;;
 			"SKILL.md") expected=$BUDGET_SKILL_LINES ;;
 			"README/DESIGN under") expected=$BUDGET_CORPUS_DOC_LINES ;;
+			"task-files reference") expected=$BUDGET_TASK_FILES_REFERENCE_LINES ;;
 			*) expected="${BUDGET_AGENT_FILE_LINES[$AGENTS_SCOPE/$needle.md]-}" ;;
 		esac
 		actual="$(header_figures "$joined" "$needle")"
@@ -559,6 +566,7 @@ check_line_budgets() {
 				;;
 			"$RULES_SCOPE"/*.md) budget=$BUDGET_RULE_LINES ;;
 			"$SKILL_SCOPE"/*/SKILL.md) budget=$BUDGET_SKILL_LINES ;;
+			docs/task-files-reference.md) budget=$BUDGET_TASK_FILES_REFERENCE_LINES ;;
 			README.md | opencode/DESIGN.md | pi/DESIGN.md) budget=$BUDGET_CORPUS_DOC_LINES ;;
 		esac
 		[[ -n "$budget" ]] || continue
