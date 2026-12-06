@@ -27,7 +27,10 @@
 #                             worker 130, verifier 120, reviewer 152,
 #                             planner 125, advisor 95, scout 105), rules 190,
 #                             SKILL.md 396, README/DESIGN under 335,
-#                             task-files reference 625;
+#                             task-files reference 625, plus the
+#                             report-shape needle (the reference
+#                             template's fenced headings and the
+#                             skill's minimal list stay pinned equal);
 #                             this enumeration is parsed and compared
 #                             against the map, failing on disagreement
 #   7. shell rule identity    the planner and advisor permissions lists
@@ -551,9 +554,62 @@ check_budget_header_truth() {
 	done
 }
 
+# Report-shape needle: the task-files split left the reference's Report
+# File Template and the skill's minimal report body contract as two
+# hand-maintained artifacts naming the same four report sections with
+# no mechanical tie, so a rename or reorder on either side would drift
+# silently. This needle pins both to one constant: the `## <Name>`
+# headings inside the Report File Template section's fenced template
+# block (the one deliberate fence-content reading here; every other
+# content scan excludes fences, and the reference's other fenced blocks
+# carry their own headings that must never be collected), and the four
+# backticked names in the skill's "sections in that order" clause. Both
+# sides must equal the constant exactly and in order, so a rename or
+# reorder on either side fails naming the file and line.
+REPORT_SHAPE_HEADINGS=(Findings Decisions Blocks Next)
+
+reference_template_headings() { # file; the `## <Name>` headings inside the Report File Template section's fences, in order
+	awk "${FENCE_AWK}"'
+		fence_toggle($0) { next }
+		!in_fence() && /^#{2,3} / { in_section = ($0 ~ /^### Report File Template/); next }
+		in_section && in_fence() && /^## / { print substr($0, 4) }
+	' "$1"
+}
+
+skill_clause_names() { # file line; the four backticked names in the line's "sections in that order" clause, one per line
+	local clause
+	clause="$(sed -n "${2}p" "$1" \
+		| grep -oE '`[A-Za-z]+`, `[A-Za-z]+`, `[A-Za-z]+`, and `[A-Za-z]+` sections in that order' || true)"
+	[[ -n "$clause" ]] || fail_at "$1" "$2" \
+		"the minimal report body contract's four-name clause is reshaped; the needle reads 'the `X`, `Y`, `Z`, and `W` sections in that order'"
+	sed -E 's/`([A-Za-z]+)`, `([A-Za-z]+)`, `([A-Za-z]+)`, and `([A-Za-z]+)` sections in that order/\1\n\2\n\3\n\4/' <<<"$clause"
+}
+
+check_report_shape() {
+	local ref="docs/task-files-reference.md"
+	local skill="$SKILL_SCOPE/task-files/SKILL.md"
+	local ref_line skill_line ref_list skill_list expected_list
+	assert_present "$ref"
+	assert_present "$skill"
+	ref_line="$(grep -n '^### Report File Template' "$ref" | head -n 1 | cut -d: -f1)" || true
+	[[ -n "$ref_line" ]] || fail_at "$ref" 1 \
+		"the Report File Template section is gone; the report-shape needle has no reference-side anchor"
+	skill_line="$(grep -n 'sections in that order' "$skill" | head -n 1 | cut -d: -f1)" || true
+	[[ -n "$skill_line" ]] || fail_at "$skill" 1 \
+		"the minimal report body contract's 'sections in that order' clause is gone; the report-shape needle has no skill-side anchor"
+	expected_list="$(printf '%s\n' "${REPORT_SHAPE_HEADINGS[@]}")"
+	ref_list="$(reference_template_headings "$ref")"
+	skill_list="$(skill_clause_names "$skill" "$skill_line")"
+	[[ "$ref_list" == "$expected_list" ]] || fail_at "$ref" "$ref_line" \
+		"the template fence's headings are [$(printf '%s' "$ref_list" | paste -sd ' ' -)]; the needle pins [${REPORT_SHAPE_HEADINGS[*]}] in order, matching the skill's minimal list"
+	[[ "$skill_list" == "$expected_list" ]] || fail_at "$skill" "$skill_line" \
+		"the minimal report body contract names [$(printf '%s' "$skill_list" | paste -sd ' ' -)]; the needle pins [${REPORT_SHAPE_HEADINGS[*]}] in order, matching the reference's fenced template"
+}
+
 check_line_budgets() {
 	local file lines budget
 	check_budget_header_truth
+	check_report_shape
 	while IFS= read -r file; do
 		budget=""
 		case "$file" in
