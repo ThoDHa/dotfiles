@@ -96,7 +96,7 @@ keeping bash to the read-only git, `make verify`, `make lint-corpus`,
 and tasks CLI commands your permissions allow, and you MUST deposit your
 findings through
 the `tasks report` channel (against the named task file when the
-dispatch carries one, per the task-files skill's Report File Template,
+dispatch carries one, per the task-files skill's report-body contract,
 or the reserved `research/` namespace under `.tasks/reports/` <!-- task-access-sanctioned: retained planner research-deposit exception until a CLI research-deposit path lands (verb map, deviation table trigger b) -->
 otherwise, per the task-files skill's Reports Namespace), returning the
 report path and a brief summary to the manager; research findings inform

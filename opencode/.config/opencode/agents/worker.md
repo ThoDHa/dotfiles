@@ -106,7 +106,7 @@ Requirement, which owns the duty; the simplify-review skill owns the
 loop itself. Then you MUST write your full report: under the task-files
 protocol, via `tasks report <child-task-file> --slug <slug> --from
 <your-agent-id> --digest "<one line>"`, following the task-files skill's
-Report File Template (the metadata block plus the Findings, Decisions,
+report-body contract (the metadata block plus the Findings, Decisions,
 Blocks, and Next sections), folding the base commit and your
 verification claims into Findings, the commit status (the branch and
 commit range when you worked a unit branch) into Decisions, and anything
