@@ -352,7 +352,7 @@ CHALLENGE_PROMPT='Your last turn claimed completion. List every remaining item f
 # consulted, so their entries exist only to satisfy the tests'
 # live-help parity pin. -n is deliberately absent: the supervisor
 # declares it (PI_RUN_VALUE_FLAGS).
-PI_VALUE_FLAGS=(--provider --model --api-key --system-prompt --append-system-prompt --name --session --session-id --fork --session-dir --models --tui-mode --tools --exclude-tools --thinking --export --extension --skill --prompt-template --theme --use-theme --mode -t -xt -e)
+PI_VALUE_FLAGS=(--provider --model --api-key --system-prompt --append-system-prompt --name --session --session-id --fork --session-dir --agent-dir --models --tui-mode --tools --exclude-tools --thinking --export --extension --skill --prompt-template --theme --use-theme --mode -t -xt -e)
 # pi-continue's declared flag table: names split_run_args parses and
 # consumes itself, never forwarding them to pi. -n collides with pi's
 # `--name, -n <name>` short form; on overlap the supervisor wins, so
