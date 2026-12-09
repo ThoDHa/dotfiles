@@ -30,6 +30,12 @@ tasks() { "$TASKS_BIN" "$@"; }
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 export TASKS_DIR="$ROOT/.tasks"
+# The store-level verbs (tasks projects and its --describe write) resolve
+# the store root from TASKS_DEV_ROOT alone, so the suite pins a scratch
+# dev root beside the fixture board: a replayed listing reads the scratch
+# store, a replayed --describe writes it, and the real store stays
+# untouched by every role replay.
+export TASKS_DEV_ROOT="$ROOT/dev"
 # Clock and TASKS_DIR stay exported together (the CLI's co-gate refuses a
 # pinned clock without an explicit TASKS_DIR).
 export TASKS_TEST_CLOCK="2026-06-15 12:00"
@@ -39,6 +45,7 @@ export TASKS_SESSION="orch4-9-1-fixture"
 
 echo "== fixture isolation =="
 [[ "$TASKS_DIR" == "$ROOT/"* ]] && ok "TASKS_DIR pinned under the temp root" || bad "TASKS_DIR pinned under the temp root"
+[[ "$TASKS_DEV_ROOT" == "$ROOT/"* ]] && ok "TASKS_DEV_ROOT pinned under the temp root" || bad "TASKS_DEV_ROOT pinned under the temp root"
 
 echo "== PATH shims: refuse direct .tasks arguments =="
 SHIM="$ROOT/shims"
@@ -115,6 +122,11 @@ EOF
 tasks edit "$PARENT" --section "Success Criteria" <<< "- [x] Seeded criterion (verdict: verified)" >/dev/null
 tasks log "$CHILD" --from manager "seed checkpoint" >/dev/null
 ok "seed sections and nested content written"
+
+# The manager replay's projects --describe target: a scratch slice under
+# the suite's scratch dev root, scaffolded structurally (a directory
+# carrying current/) exactly the way a real slice exists.
+mkdir -p "$TASKS_DEV_ROOT/tasks/replayproj/current"
 
 echo "== replay: exactly each role's authorized command set =="
 # shellcheck source=/dev/null
@@ -207,6 +219,12 @@ assert_contains "manager archived the parent and it stays readable" "$o" '"archi
 assert_contains "archived parent carries the closed status" "$o" '"Status":"Completed"'
 o="$(tasks export --format jsonl)"
 assert_contains "lossless export reaches the archived task" "$o" "Verb Map Seed Parent"
+o="$(tasks projects)"
+assert_contains "manager projects listing carries the scratch slice" "$o" "replayproj"
+o="$(tasks projects --json)"
+assert_contains "the manager describe write round-trips through the JSON listing" "$o" '"description":"Manager replay description PROVEMARK."'
+o="$(tasks projects --describe replayproj "Replacement PROVEMARK.")"
+assert_contains "the replacement describe names the file it wrote" "$o" "$TASKS_DEV_ROOT/tasks/replayproj/description.txt"
 
 echo "== handshake: manager claim, worker deposit, heartbeat advance =="
 # The manager-claims/worker-deposits handshake (verb-map.md, manager and
