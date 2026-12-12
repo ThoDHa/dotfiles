@@ -165,19 +165,19 @@ Cell rules:
 
 ### Index Maintenance
 
-The master index and individual task files MUST remain synchronized at all times: a modification is complete ONLY when the dashboard reflects it. The synchronization is mechanical, not a manual duty: every CLI write verb renders the dashboard in the same locked operation that writes the task file, so a write that exits 0 has already updated the board, and `tasks render` is the dashboard's only writer (hand edits are barred; see [Master Index Requirements](#master-index-requirements)). The table states the invariants each write preserves:
+The master index and individual task files MUST remain synchronized at all times: a modification is complete ONLY when the dashboard reflects it. The synchronization is mechanical, not a manual duty: every CLI write verb that writes a task file or the dashboard renders the dashboard in the same locked operation, so a write that exits 0 has already updated the board, and `tasks render` is the dashboard's only writer (hand edits are barred; see [Master Index Requirements](#master-index-requirements)). The table states the invariants each write preserves:
 
 | When This Happens | The CLI Write Verbs Preserve This Invariant |
 |-------------------|---------------------------------------------|
 | New task file created (`tasks new`) | The dashboard gains the entry in the matching lane in the same render |
-| Task status changes (`tasks set`, `tasks claim`, `tasks release`, `tasks close`) | The task moves between dashboard lanes with the header change in the same render |
+| Task status changes (`tasks set`, `tasks close`) | The task moves between dashboard lanes with the header change in the same render |
 | Task file modified (any write verb) | The "Updated" column carries the refreshed header timestamp in the same render |
 | Work progresses (`tasks set Progress=N%`) | The In Progress row's progress percentage updates in the same render |
 | Task completed (`tasks close`) | The row moves to Completed with the CLI-stamped "Completed" and "Duration" values |
-| Task blocked or cancelled (`tasks set`, `tasks close --cancelled`) | The row moves to Blocked/Cancelled; the reason is recorded in the task file (never the dashboard) |
+| Task blocked (`tasks set`) or cancelled (`tasks close --cancelled`) | The row moves to Blocked/Cancelled; the reason is recorded in the task file (never the dashboard) |
 | Any task file write | The dashboard's "Last updated" footer reflects the newest **Updated** stamp in the same render |
 
-No hand step completes any row: the render-only discipline holds in single-session and concurrent operation alike, and the board lock [Concurrency and Multi-Session Safety](../agents/.agents/skills/task-files/SKILL.md#concurrency-and-multi-session-safety) serializes is what makes the same-render guarantee hold when sessions share the board.
+No hand step completes any row: the render-only discipline holds in single-session and concurrent operation alike, and the board lock that [Concurrency and Multi-Session Safety](../agents/.agents/skills/task-files/SKILL.md#concurrency-and-multi-session-safety) governs is what makes the same-render guarantee hold when sessions share the board.
 
 ## The Global Dashboard
 
