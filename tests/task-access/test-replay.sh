@@ -217,6 +217,8 @@ assert_contains "manager set writes the header field" "$o" '"Progress":"25%"'
 o="$(tasks show "${VALUES[ARCHIVED]}" --json)"
 assert_contains "manager archived the parent and it stays readable" "$o" '"archived":true'
 assert_contains "archived parent carries the closed status" "$o" '"Status":"Completed"'
+o="$(tasks stuck)"
+assert_contains "the stuck scan reports its telemetry-inactive degradation on the fixture board" "$o" "note: telemetry layer inactive: TASKS_STUCK_METRICS_LEDGER unset"
 o="$(tasks export --format jsonl)"
 assert_contains "lossless export reaches the archived task" "$o" "Verb Map Seed Parent"
 o="$(tasks projects)"

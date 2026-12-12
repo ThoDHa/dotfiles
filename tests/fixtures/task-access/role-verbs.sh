@@ -86,6 +86,7 @@ ROLE_COMMANDS_manager=(
 	'tasks doctor --json'
 	'tasks claims --json'
 	'tasks events --json'
+	'tasks stuck'
 	'tasks projects'
 	'tasks projects --json'
 	'tasks projects --describe replayproj "Manager replay description PROVEMARK."'
