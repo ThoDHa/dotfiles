@@ -52,7 +52,7 @@ When a task generates 4 or more todos, implementations MUST offer task file trac
 
 ## Board Access Rides the Tasks CLI
 
-All board access rides the `tasks` CLI invoked from the project cwd, project-pinned from any cwd through `--project NAME`, or store-wide through `tasks dashboard --global`, the sanctioned store-root read ([The Global Dashboard](../../../../docs/task-files-reference.md#the-global-dashboard)), in every session and role, the manager included: every board read goes through the CLI read projections (the everyday ones: `tasks show`, `tasks list`, `tasks reports`, `tasks dashboard --global`, `tasks lint`, `tasks doctor`, `tasks claims`, `tasks events`) and every board write through the CLI write verbs (the everyday ones: `tasks new`, `tasks set`, `tasks edit`, `tasks log`, `tasks report`, `tasks claim`, `tasks release`, `tasks archive`, `tasks link`); both enumerations are representative rather than exhaustive, and `tasks --help` is the authoritative command inventory. Sessions MUST NOT go looking for the tasks store directory: no `ls`, `find`, glob, or path-guessing against the store root, no inspecting it with `git` or any file tool, and no reading task-storage files directly; a question the projections seem unable to serve routes to a rawer CLI read ([CLI Required and the Raw Escape Hatch](#cli-required-and-the-raw-escape-hatch)), never to the filesystem. The store layout the [task-files reference](../../../../docs/task-files-reference.md) documents exists so implementations understand the system, not so they can navigate it by hand: knowing the store root's location authorizes nothing.
+All board access rides the `tasks` CLI invoked from the project cwd, project-pinned from any cwd through `--project NAME`, or store-wide through `tasks dashboard --global`, the sanctioned store-root read ([The Global Dashboard](../../../../docs/task-files-reference.md#the-global-dashboard)), in every session and role, the manager included: every board read goes through the CLI read projections (the everyday ones: `tasks show`, `tasks list`, `tasks reports`, `tasks frontier`, `tasks stuck`, `tasks export`, `tasks dashboard --global`, `tasks projects`, `tasks lint`, `tasks doctor`, `tasks claims`, `tasks events`) and every board write through the CLI write verbs (the everyday ones: `tasks init`, `tasks render`, `tasks new`, `tasks set`, `tasks edit`, `tasks log`, `tasks report`, `tasks claim`, `tasks release`, `tasks reclaim`, `tasks link`, `tasks close`, `tasks stamp`, `tasks archive`, `tasks projects --describe`); both enumerations are representative rather than exhaustive, and `tasks --help` is the authoritative command inventory. Sessions MUST NOT go looking for the tasks store directory: no `ls`, `find`, glob, or path-guessing against the store root, no inspecting it with `git` or any file tool, and no reading task-storage files directly; a question the projections seem unable to serve routes to a rawer CLI read ([CLI Required and the Raw Escape Hatch](#cli-required-and-the-raw-escape-hatch)), never to the filesystem. The store layout the [task-files reference](../../../../docs/task-files-reference.md) documents exists so implementations understand the system, not so they can navigate it by hand: knowing the store root's location authorizes nothing.
 
 The dashboard is derived data: never hand-edited, rebuilt only by `tasks render`.
 
@@ -75,7 +75,7 @@ Each deposited report file follows the minimal report body contract: a title of 
 
 ## Concurrency and Multi-Session Safety
 
-This section applies ONLY when two or more sessions may operate on the same board (one store slice) concurrently through the tasks CLI's serialized write verbs (`tasks render`, `tasks claim`, `tasks edit`); in the single-session case the single-writer discipline stands and this section does not apply. When applicable, it governs and supersedes any single-session edit instruction.
+This section applies ONLY when two or more sessions may operate on the same board (one store slice) concurrently through the tasks CLI's write verbs, every one of which serializes under the board's exclusive lock; in the single-session case the single-writer discipline stands and this section does not apply. When applicable, it governs and supersedes any single-session edit instruction.
 
 Sessions do not share memory, and every session rewrites `dashboard.md` on each state change, so naive concurrent edits produce lost updates. Two hazards exist: shared-aggregate contention (many sessions writing the single board) and same-task contention (two sessions claiming one task file). Every shared mutable file MUST have exactly one writer at any instant, enforced structurally:
 
@@ -96,7 +96,7 @@ Body prose reaches a task file only through `tasks edit <taskfile> --section <he
 
 ### External Tooling Dependency
 
-Concurrent operation requires a mutation tool performing the lock-rebuild-release cycle (`tasks render`) and the atomic claim (`tasks claim`). Until such a tool exists, implementations MUST NOT run multiple sessions concurrently against one board and MUST fall back to single-session operation. The verb-by-verb inventory of the `tasks` command (on `PATH` at `~/.local/bin/tasks`) is documented in the [task-files reference](../../../../docs/task-files-reference.md#the-tasks-cli-verb-inventory).
+The landed `tasks` CLI is the mutation tool this section requires: every CLI write verb performs the lock-rebuild-release cycle, holding the board's exclusive lock for the operation's span and releasing it on process exit, and `tasks claim` provides the atomic claim with its generation-token release and recovery arms, so concurrent operation rides the CLI and MUST NOT fall back to hand writes or to single-session operation. The verb-by-verb inventory of the `tasks` command (on `PATH` at `~/.local/bin/tasks`) is documented in the [task-files reference](../../../../docs/task-files-reference.md#the-tasks-cli-verb-inventory).
 
 Serialization does not weaken [Real-Time Updates](#real-time-updates): write the owning task file as work occurs, then trigger a regeneration at once, under the [no-direct-edits rule](#derived-dashboard-with-serialized-mutation) and the `tasks` write verbs.
 
@@ -154,7 +154,7 @@ A child task file MUST be registered in the master index dashboard and move betw
 
 ### Task File Template
 
-The full task file template (the scaffold `tasks new` writes: the canonical header fields, the section registry `tasks edit` enforces, and the shape of every section from Table of Contents to Final Summary) is human documentation in the [task-files reference](../../../../docs/task-files-reference.md#task-file-template). `tasks new` scaffolds it and `tasks edit` enforces its section registry; the behavioral rules for the content those sections carry are the [Task File Structure](#task-file-structure) sections above.
+The full task file template (the canonical header fields, the section registry `tasks edit` enforces, and the shape of every section from Table of Contents to Final Summary) is human documentation in the [task-files reference](../../../../docs/task-files-reference.md#task-file-template). `tasks new` scaffolds the [Lite Profile](#documentation-scale-lite-profile) subset of it (Objective, Success Criteria, Work Log, Execution Log, with prefilled stubs), a template-defined section named before it exists lands at its canonical slot through `tasks edit`, and the behavioral rules for the content those sections carry are the [Task File Structure](#task-file-structure) sections above.
 
 ---
 
@@ -286,12 +286,12 @@ When a task completes, implementations MUST:
 1. Confirm all Task Breakdown subtasks (inline or child task files) are Completed or Cancelled
 2. Confirm the Simplify and Review Loop has converged
 3. Capture all deferred work as new task files per [Deferred Work Capture at Closure](#deferred-work-capture-at-closure)
-4. Update task status to "Completed"
-5. Check all acceptance criteria boxes
-6. Add final progress log entry with summary
-7. Complete the Final Summary section
-8. Write the Closure Digest at the top of the Final Summary per [Closure Digest](#closure-digest)
-9. Update the master index: move to the Completed table, populate "Completed" and "Duration", refresh "Last updated"
+4. Tick every acceptance criterion its recorded evidence supports; ticking is the execution-phase act, and the closure gate reads the tick state (a `- ~ [ ]` superseded criterion stays visibly unfulfilled yet resolves for the gate per the Success Criteria semantics in the [Task File Template](../../../../docs/task-files-reference.md#task-file-template))
+5. Add final progress log entry with summary
+6. Complete the Final Summary section and write the Closure Digest at its top per [Closure Digest](#closure-digest)
+7. Close through `tasks close <taskfile>`: one locked write stamps Status, Completed, Duration, and Updated and renders the dashboard; its gate refuses unticked Success Criteria boxes, a `(verdict: unverifiable)` criterion or a dead `(evidence: ...)` pointer without a documented `(exception: ...)` on the same line, and an unfinished child named on a dedicated dependency surface, and `tasks set` refuses every hand status flip with a redirect to close (`--force` closes past the gate only deliberately, recording the override in the Work Log)
+8. Refresh the closure fields through `tasks stamp` when they need re-stamping, and move the file with `tasks archive <taskfile>`, which refuses until the task is terminal and its linked set resolves
+9. The master index takes no hand step: `tasks close`, `tasks archive`, and every other write verb render the dashboard in the same locked write, and `tasks render` rebuilds it on demand
 
 ### Closure Digest
 
