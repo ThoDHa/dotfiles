@@ -121,6 +121,21 @@ printf '%s\n' "cited-read.md" > "$ROOT/cited-read-list.txt"
 run_drift "a citation naming a landed read verb stem satisfies the rule" --list "$ROOT/cited-read-list.txt" --root "$ROOT"
 assert_contains "read-verb-stem citation run is green" "$out" "clean"
 
+printf '%s\n' 'Task files live under .tasks/current/; the stuck scan reads them: tasks stuck.' > "$ROOT/cited-stuck.md"
+printf '%s\n' "cited-stuck.md" > "$ROOT/cited-stuck-list.txt"
+run_drift "a stuck-scan citation satisfies the rule" --list "$ROOT/cited-stuck-list.txt" --root "$ROOT"
+assert_contains "stuck-citation run is green" "$out" "clean"
+
+printf '%s\n' 'Task files live under .tasks/current/; the store-wide view runs as tasks dashboard --global.' > "$ROOT/cited-dashboard.md"
+printf '%s\n' "cited-dashboard.md" > "$ROOT/cited-dashboard-list.txt"
+run_drift "a dashboard citation satisfies the rule" --list "$ROOT/cited-dashboard-list.txt" --root "$ROOT"
+assert_contains "dashboard-citation run is green" "$out" "clean"
+
+printf '%s\n' 'Task files live under .tasks/current/; the projects listing discovers the store slices: tasks projects.' > "$ROOT/cited-projects.md"
+printf '%s\n' "cited-projects.md" > "$ROOT/cited-projects-list.txt"
+run_drift "a projects citation satisfies the rule" --list "$ROOT/cited-projects-list.txt" --root "$ROOT"
+assert_contains "projects-citation run is green" "$out" "clean"
+
 printf '%s\n' 'Writes go through the tasks CLI; the .tasks/ tree holds the board.' > "$ROOT/nouncli.md"
 printf '%s\n' "nouncli.md" > "$ROOT/nouncli-list.txt"
 out="$(bash "$DRIFT" --list "$ROOT/nouncli-list.txt" --root "$ROOT" 2>&1)"; rc=$?
