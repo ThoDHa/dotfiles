@@ -165,7 +165,7 @@ Cell rules:
 
 ### Index Maintenance
 
-The master index and individual task files MUST remain synchronized at all times: a modification is complete ONLY when the dashboard reflects it. The synchronization is mechanical, not a manual duty: every CLI write verb that writes a task file or the dashboard renders the dashboard in the same locked operation, so a write that exits 0 has already updated the board, and `tasks render` is the dashboard's only writer (hand edits are barred; see [Master Index Requirements](#master-index-requirements)). The table states the invariants each write preserves:
+The master index and individual task files MUST remain synchronized at all times: a modification is complete ONLY when the dashboard reflects it. The synchronization is mechanical, not a manual duty: every CLI write verb that writes a task file or the dashboard renders the dashboard in the same locked operation, so a write of that class that exits 0 has already updated the board, and `tasks render` is the dashboard's only writer (hand edits are barred; see [Master Index Requirements](#master-index-requirements)). The table states the invariants each write preserves:
 
 | When This Happens | The CLI Write Verbs Preserve This Invariant |
 |-------------------|---------------------------------------------|
@@ -238,7 +238,7 @@ In this environment the tool is the `tasks` command (on `PATH` at `~/.local/bin/
 - `tasks stamp <taskfile>` re-stamps an already-Completed task's closure (**Completed**, **Duration**, **Updated**) from the CLI clock and Work Log anchors, then renders; `--repair` inspects each stamped timeline field (**Updated**, **Duration**, **Completed**, **Latest Update**) against its canonical shape and re-stamps only the malformed ones, on any task, re-stamping **Completed** from the clock on a Completed file and deleting it on an open one, the sanctioned repair for a malformed CLI-owned header field no other CLI write can fix
 - `tasks archive <taskfile>` moves a terminal (Completed or Cancelled) task file from `current/` into `archive/` under the board lock, dropping any claim sidecar, then renders; non-terminal tasks are refused, and the link gate refuses a task whose linked siblings are non-terminal (see [Cross-Board Links](#cross-board-links))
 - `tasks link <taskfile> <project/TASK-ID>...` declares a cross-board link set: every member's file gains the symmetric **Linked:** field in one slice-ordered multi-board write under the involved boards' locks, with a Work Log entry and a Latest Update refresh per member, every validation (unknown project, unknown task ID, self-link, duplicate or malformed token, terminal or archived target) preceding any write; unlinking rides the edit channel (see [Cross-Board Links](#cross-board-links))
-- `tasks new --id <ID> --name <Name>` creates a task file with canonical header fields in the resolved board (the project's store slice for mapped projects), then renders; `--status` accepts only Triage or Ready (deeper states are lifecycle positions reachable through set/claim/release/close, and a test board pinning the clock seam may create them for fixtures)
+- `tasks new --id <ID> --name <Name>` creates a task file with canonical header fields in the resolved board (the project's store slice for mapped projects), then renders; `--status` accepts only Triage or Ready (deeper states are lifecycle positions reachable through set and close, and a test board pinning the clock seam may create them for fixtures)
 - `tasks edit <taskfile> --section <heading> [--append] [<file>|-]` replaces or appends a section body (the lines from its heading to the next same-or-higher-level heading) from a file or stdin, creates a missing template-defined section at its canonical template position when one is named, refreshes **Updated** and renders, all as one serialized operation under the same lock; body lines may carry headings strictly deeper than the section's own level (the template's `### Decision Log` inside `## Technical Approach`, `### Task` entries inside `## Task Breakdown`), while same-or-higher-level headings are refused; this is the manager's channel for body prose (see [Serialized Task-File Body Edits](../agents/.agents/skills/task-files/SKILL.md#serialized-task-file-body-edits) and [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
 - `tasks log <taskfile> [--from <worker>] "<message>"` appends a Work Log entry whose heading is `### <timestamp>: <from>: <first line>`, refreshing **Updated** and rendering, all as one serialized operation under the same lock; dispatched agents pass `--from` with their agent identifier to record interim progress (see [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
 - `tasks report <taskfile> --slug <slug> [--from <worker>] --digest "<line>" [<file>|-]` deposits a report file under the board's `reports/` directory in the store slice and appends its link+digest Work Log entry, refreshing header fields and rendering, all as one serialized operation under the same lock; dispatched agents pass `--from` with their agent identifier to deposit their final report (see [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
@@ -257,7 +257,7 @@ In this environment the tool is the `tasks` command (on `PATH` at `~/.local/bin/
 
 ## Task File Template
 
-Normative owner: `tasks new` scaffolds this template's lite subset (Objective, Success Criteria, Work Log, Execution Log, with prefilled stubs) and `tasks edit` enforces the full section registry, creating a named-but-missing section at its canonical slot; the behavioral rules for the content the sections carry live in the skill's Task File Structure sections.
+Normative owner: `tasks new` writes this template's four-section initial scaffold (Objective, Success Criteria, Work Log, Execution Log, with prefilled stubs) and `tasks edit` enforces the full section registry, creating a named-but-missing section at its canonical slot; the behavioral rules for the content the sections carry live in the skill's Task File Structure sections.
 
 ```markdown
 # Task: [Descriptive Name]
@@ -576,7 +576,7 @@ Custom prefixes MAY be used when they improve clarity.
 
 ## Task Lifecycle States
 
-Normative owner: the skill's triage-to-ready and completion sections own the behavioral transitions; `tasks claim`, `tasks close`, and `tasks archive` perform them.
+Normative owner: the skill's triage-to-ready and completion sections own the behavioral transitions; `tasks set` performs the non-terminal transitions, `tasks close` and `tasks close --cancelled` the terminal ones (Completed and Cancelled), and `tasks claim`, `tasks release`, and `tasks archive` perform none, writing the Owner field or moving a terminal task's file without a Status change.
 
 | State | Description |
 |-------|-------------|
@@ -591,9 +591,9 @@ Normative owner: the skill's triage-to-ready and completion sections own the beh
 
 | Trigger Event | Required State Change | Dashboard Action |
 |---------------|----------------------|------------------|
-| Work begins on a Ready task | Ready → In Progress | Move row to In Progress table |
-| A coordination (parent) task begins executing a Ready child (directly or via dispatch) | child: Ready → In Progress | Move the child row to In Progress table |
-| Task becomes blocked | In Progress → Blocked | Move to Blocked/Cancelled table; record reason in task file |
-| Blocked task can proceed | Blocked → Ready or In Progress | Move back to appropriate table |
-| All acceptance criteria met and Simplify and Review Loop converged | In Progress → Completed | Move to Completed table with completion timestamp |
-| Task no longer needed | Any state → Cancelled | Move to Blocked/Cancelled table; record reason in task file |
+| Work begins on a Ready task | Ready → In Progress | `tasks set` writes the Status change and the row moves to the In Progress lane in the same render |
+| A coordination (parent) task begins executing a Ready child (directly or via dispatch) | child: Ready → In Progress | the manager runs `tasks set` on the child and its row moves to the In Progress lane in the same render |
+| Task becomes blocked | In Progress → Blocked | `tasks set` moves the row to the Blocked/Cancelled lane in the same render; the Status Reason is recorded in the task file, never the dashboard |
+| Blocked task can proceed | Blocked → Ready or In Progress | `tasks set` moves the row back to the matching lane in the same render |
+| All acceptance criteria met and Simplify and Review Loop converged | In Progress → Completed | `tasks close` stamps Status, Completed, and Duration; the row moves to the Completed lane in the same render |
+| Task no longer needed | Any state → Cancelled | `tasks close --cancelled` moves the row to the Blocked/Cancelled lane in the same render; the Status Reason is recorded in the task file, never the dashboard |
