@@ -154,10 +154,13 @@ BUDGET_TASK_FILES_REFERENCE_LINES=625
 declare -A BUDGET_AGENT_FILE_LINES=(
 	[opencode/.config/opencode/agents/manager.md]=385
 	[opencode/.config/opencode/agents/worker.md]=130
+	[opencode/.config/opencode/agents/worker-free.md]=130
 	[opencode/.config/opencode/agents/verifier.md]=120
 	[opencode/.config/opencode/agents/reviewer.md]=152
+	[opencode/.config/opencode/agents/reviewer-openai.md]=155
 	[opencode/.config/opencode/agents/planner.md]=125
 	[opencode/.config/opencode/agents/advisor.md]=95
+	[opencode/.config/opencode/agents/advisor-openai.md]=65
 	[opencode/.config/opencode/agents/scout.md]=105
 )
 

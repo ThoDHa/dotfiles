@@ -101,21 +101,23 @@ diff -r "$first_pass" "$fresh" >/dev/null 2>&1 \
 
 # pi frontmatter shape: every generated file must open with exactly the
 # four keys pi's loader consumes (name, description, model, tools), a
-# bare model id (no provider prefix), and the shared body's first
-# paragraph intact (the dual-harness preamble where the source has one).
+# bare or provider-qualified model id (worker-free pins the free
+# provider explicitly, so a provider prefix is legal), and the shared
+# body's first paragraph intact (the dual-harness preamble where the
+# source has one).
 for f in "$fresh"/*.md; do
 	name="$(basename "$f" .md)"
 	head -n 6 "$f" | grep -qE '^---$' \
 		&& head -n 6 "$f" | grep -qE '^name: [a-z-]+$' \
 		&& head -n 6 "$f" | grep -qE '^description: .+$' \
-		&& head -n 6 "$f" | grep -qE '^model: [a-z0-9.-]+$' \
+		&& head -n 6 "$f" | grep -qE '^model: [a-z0-9./-]+$' \
 		&& head -n 6 "$f" | grep -qE '^tools: [a-z, ]+$' \
-		&& ok "$name.md carries the four pi frontmatter keys with a bare model id" \
-		|| bad "$name.md carries the four pi frontmatter keys with a bare model id"
-	if grep -qE '^model: .+/.+' "$f"; then
-		bad "$name.md model id is bare (no provider prefix)"
+		&& ok "$name.md carries the four pi frontmatter keys with a bare or provider-qualified model id" \
+		|| bad "$name.md carries the four pi frontmatter keys with a bare or provider-qualified model id"
+	if grep -qE '^model: [a-z0-9.-]+(/[a-z0-9.-]+)?$' "$f"; then
+		ok "$name.md model id is bare or provider-qualified (no empty segments, at most one slash)"
 	else
-		ok "$name.md model id is bare (no provider prefix)"
+		bad "$name.md model id is bare or provider-qualified (no empty segments, at most one slash)"
 	fi
 done
 
