@@ -144,7 +144,7 @@ It is a live pointer, refreshed in place whenever a more recent notable change o
 
 ### Child Task Files
 
-A Task Breakdown subtask MAY be tracked inline or as a *child task file*: a link to a separately-tracked task file. Child task files nest to any depth, are ordinary task files, and MUST be identified by a proper hierarchical Task ID (`PREFIX-N-N`, see [Task ID Format](#task-id-format), which owns the placeholder prohibition) and a descriptive name.
+A Task Breakdown subtask MAY be tracked inline or as a *child task file*: a link to a separately-tracked task file. A child task file is an ordinary task file created through `tasks new` exactly like any task: the flat Task ID the CLI assigns and prints is its handle (see [Task ID Format](#task-id-format), which owns the placeholder prohibition), it carries a descriptive name, the parent-child relation lives on the parent's dedicated dependency surface, and nesting survives as Dependencies chains (a child may itself declare children) rather than ID segments.
 
 A child task file MUST be registered in the master index dashboard and move between tables as its own state changes, exactly like a standalone task; implementations MUST NOT track a child solely within its parent's breakdown. The parent entering In Progress does NOT cascade: each child remains in Ready until execution of that child actually begins, at which moment the manager MUST transition it Ready → In Progress. A child MUST reach Completed or Cancelled before the parent may close (see [Completion Protocol](#completion-protocol)). The parent declares its child task files on a dedicated dependency surface (the `## Dependencies` section, a `**Dependencies:**` field line, or a `**Child tasks:**` declaration line); the closure gate reads those surfaces only, so citing a child by ID in prose is never a dependency declaration.
 
@@ -164,7 +164,7 @@ The full task file template (the canonical header fields, the section registry `
 
 ## Task ID Format
 
-Task IDs are hierarchical: a top-level task carries `PREFIX-N` (`N` sequential, no zero-padding), subtask and child IDs append `-N` segments (`PREFIX-N-N`, `PREFIX-N-N-N`), and numbering restarts at 1 within each parent; the planner composes Task Breakdown entries with real hierarchical IDs. Placeholder labels and dot-and-letter suffixes MUST NOT stand in for a real numeric Task ID: every task and subtask, closure-spawned work and child task files included, carries a real hierarchical ID and a descriptive name. The worked ID table, the placeholder examples, and the standard prefix inventory are human documentation in the [task-files reference](../../../../docs/task-files-reference.md#task-id-format).
+Every Task ID is flat: `PREFIX-N`, with `N` sequential per prefix and no zero-padding. The prefix derives from the project name, uppercased and sanitized to letters, and is uniform per board; topical grouping is the dashboard's job, not the ID's. The ID is the system's output: `tasks new` assigns it at creation and prints it, and no verb takes a caller-chosen ID at creation. Parent-child relations are expressed through the parent's dependency surface, never through the ID grammar. Placeholder labels and dot-and-letter suffixes MUST NOT stand in for a real Task ID: every task and subtask, closure-spawned work and child task files included, carries a real system-assigned ID and a descriptive name. Existing boards keep their older shapes: topical prefixes and hierarchical IDs (for example `LRU-4`, `ORCH-4-6-8`) resolve unchanged for every read and write verb, and creation alone mints flat IDs; because the ID series derives from the board name at creation, renaming a board starts a new series and its old series stays grandfathered (the board-name-stability assumption). The flat worked ID table and the prefix-derivation rule are human documentation in the [task-files reference](../../../../docs/task-files-reference.md#task-id-format).
 
 ## Triage to Ready Planning Phase
 
@@ -189,7 +189,7 @@ A task moves to Ready ONLY when: all clarifying questions are answered; explorat
 
 ### Purpose
 
-Large tasks SHOULD be decomposed so work reaches verifiable, working states at intermediate points. A **checkpoint** is a slice of the task that, once done, is independently built, tested, reviewed, and demonstrable, letting drift and integration errors surface at slice boundaries instead of at the end. Each checkpoint is realized as a **child task file** with its own hierarchical Task ID, dashboard lifecycle, TDD Workflow, and converged Simplify and Review Loop; no new tracking construct exists.
+Large tasks SHOULD be decomposed so work reaches verifiable, working states at intermediate points. A **checkpoint** is a slice of the task that, once done, is independently built, tested, reviewed, and demonstrable, letting drift and integration errors surface at slice boundaries instead of at the end. Each checkpoint is realized as a **child task file** with its own flat Task ID, dashboard lifecycle, TDD Workflow, and converged Simplify and Review Loop; no new tracking construct exists.
 
 ### When to Use Checkpoint Slicing
 
@@ -209,12 +209,12 @@ Example decomposition for a feature spanning a web UI and a database:
 
 | Checkpoint | Task ID | Slice | Verified state |
 |------------|---------|-------|----------------|
-| Contract | `WEB-1-1` | Define the data-access interface | Interface compiles and is agreed |
-| Web slice | `WEB-1-2` | Build pages against a mocked data layer | Pages work, tested against the mock |
-| Data slice | `WEB-1-3` | Build the real data layer against the interface | Data layer tested in isolation |
-| Integration | `WEB-1-4` | Wire pages to the real layer, remove mock | End-to-end flow works, tested |
+| Contract | `WEB-1` | Define the data-access interface | Interface compiles and is agreed |
+| Web slice | `WEB-2` | Build pages against a mocked data layer | Pages work, tested against the mock |
+| Data slice | `WEB-3` | Build the real data layer against the interface | Data layer tested in isolation |
+| Integration | `WEB-4` | Wire pages to the real layer, remove mock | End-to-end flow works, tested |
 
-`WEB-1-2` and `WEB-1-3` share no files and MAY run in parallel; `WEB-1-4` depends on both.
+`WEB-2` and `WEB-3` share no files and MAY run in parallel; `WEB-4` declares Dependencies on both, and each slice codes against `WEB-1`'s shared contract.
 
 ### Checkpoint Gating
 
@@ -311,7 +311,7 @@ As with the [Latest Update field](#latest-update-field), whose in-place refresh 
 
 This applies to every task closure, Solo and Delegating. Before a task may be marked Completed, implementations MUST capture every piece of identified-but-undone work: deferred improvements, follow-ups and "nice-to-haves", anything discovered but ruled out of scope, and simpler-solution tradeoffs recorded per the `coding-standards` rule's Simple Solution Documentation.
 
-For each item: create a new task file in Triage state with a proper Task ID and descriptive name per [Task ID Format](#task-id-format); register it in the dashboard; link it from the closing task's Final Summary "Remaining Work" entry.
+For each item: create a new task file in Triage state through `tasks new`, giving the descriptive name as `--name`; the Task ID is auto-assigned and printed (see [Task ID Format](#task-id-format)). Register it in the dashboard; link it from the closing task's Final Summary "Remaining Work" entry.
 
 Deferred work MUST NOT survive closure as prose, a TODO, or a Work Log note: any work that outlives the task becomes its own task file. A task MUST NOT be marked Completed while identified deferred work remains uncaptured. When closing as Cancelled, still-desired work is likewise captured; unwanted work needs no capture.
 
