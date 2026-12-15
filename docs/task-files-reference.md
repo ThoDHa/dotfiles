@@ -50,7 +50,7 @@ Normative owner: the `tasks` CLI; `tasks new` scaffolds task-file names to this 
 | Component | Requirement |
 |-----------|-------------|
 | Pattern | `PREFIX-N-YYYYMMDD-HHMM-task-description.md` |
-| Task ID | Verbatim Task ID in its canonical case (e.g. `AUTH-1`, `LRU-4-2`), so `ID` references and tab completion resolve directly to the file |
+| Task ID | Verbatim Task ID in its canonical case (e.g. `AUTH-1`), so `ID` references and tab completion resolve directly to the file |
 | Date/Time | 24-hour format, local time |
 | Description | Kebab-case, 3-5 words maximum |
 | Example | `AUTH-1-20241222-0710-api-auth-refactor.md` |
@@ -238,7 +238,7 @@ In this environment the tool is the `tasks` command (on `PATH` at `~/.local/bin/
 - `tasks stamp <taskfile>` re-stamps an already-Completed task's closure (**Completed**, **Duration**, **Updated**) from the CLI clock and Work Log anchors, then renders; `--repair` inspects each stamped timeline field (**Updated**, **Duration**, **Completed**, **Latest Update**) against its canonical shape and re-stamps only the malformed ones, on any task, re-stamping **Completed** from the clock on a Completed file and deleting it on an open one, the sanctioned repair for a malformed CLI-owned header field no other CLI write can fix
 - `tasks archive <taskfile>` moves a terminal (Completed or Cancelled) task file from `current/` into `archive/` under the board lock, dropping any claim sidecar, then renders; non-terminal tasks are refused, and the link gate refuses a task whose linked siblings are non-terminal (see [Cross-Board Links](#cross-board-links))
 - `tasks link <taskfile> <project/TASK-ID>...` declares a cross-board link set: every member's file gains the symmetric **Linked:** field in one slice-ordered multi-board write under the involved boards' locks, with a Work Log entry and a Latest Update refresh per member, every validation (unknown project, unknown task ID, self-link, duplicate or malformed token, terminal or archived target) preceding any write; unlinking rides the edit channel (see [Cross-Board Links](#cross-board-links))
-- `tasks new --id <ID> --name <Name>` creates a task file with canonical header fields in the resolved board (the project's store slice for mapped projects), then renders; `--status` accepts only Triage or Ready (deeper states are lifecycle positions reachable through set and close, and a test board pinning the clock seam may create them for fixtures)
+- `tasks new --name <Name>` creates a task file with canonical header fields in the resolved board (the project's store slice for mapped projects), assigns the Task ID itself (the prefix derived from the board name; see [Task ID Format](#task-id-format)), prints the assigned ID and the created path, then renders; `--status` accepts only Triage or Ready (deeper states are lifecycle positions reachable through set and close, and a test board pinning the clock seam may create them for fixtures); `--id` and `--force` are removed: the ID is never caller-chosen
 - `tasks edit <taskfile> --section <heading> [--append] [<file>|-]` replaces or appends a section body (the lines from its heading to the next same-or-higher-level heading) from a file or stdin, creates a missing template-defined section at its canonical template position when one is named, refreshes **Updated** and renders, all as one serialized operation under the same lock; body lines may carry headings strictly deeper than the section's own level (the template's `### Decision Log` inside `## Technical Approach`, `### Task` entries inside `## Task Breakdown`), while same-or-higher-level headings are refused; this is the manager's channel for body prose (see [Serialized Task-File Body Edits](../agents/.agents/skills/task-files/SKILL.md#serialized-task-file-body-edits) and [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
 - `tasks log <taskfile> [--from <worker>] "<message>"` appends a Work Log entry whose heading is `### <timestamp>: <from>: <first line>`, refreshing **Updated** and rendering, all as one serialized operation under the same lock; dispatched agents pass `--from` with their agent identifier to record interim progress (see [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
 - `tasks report <taskfile> --slug <slug> [--from <worker>] --digest "<line>" [<file>|-]` deposits a report file under the board's `reports/` directory in the store slice and appends its link+digest Work Log entry, refreshing header fields and rendering, all as one serialized operation under the same lock; dispatched agents pass `--from` with their agent identifier to deposit their final report (see [Agent Write Path](../agents/.agents/skills/task-files/SKILL.md#agent-write-path))
@@ -420,7 +420,7 @@ A task cannot be marked Completed unless:
 
 ## Task Breakdown
 
-### Task [PREFIX-N-N]: [Name]
+### Task [PREFIX-N]: [Name]
 
 **Status:** Triage | Ready | In Progress | Blocked | Cancelled | Completed
 **Priority:** High | Medium | Low
@@ -546,33 +546,30 @@ When operating in Manager Mode (Solo), "Manager" appears as a row tracking perso
 
 ## Task ID Format
 
-Normative owner: the skill's Task ID Format rule; the planner composes breakdown entries with real hierarchical IDs.
+Normative owner: the skill's Task ID Format rule; breakdown entries cite real system-assigned IDs.
 
-Top-level task IDs MUST follow `PREFIX-N` (`N` sequential, no zero-padding: `AUTH-1`, `API-14`). Subtask and child IDs append `-N` segments hierarchically (`PREFIX-N-N`, `PREFIX-N-N-N`); numbering restarts at 1 within each parent.
+Every task ID is flat: `PREFIX-N`, with `N` sequential per prefix and no zero-padding (`AUTH-1`, `AUTH-2`, `API-14`). The prefix derives from the project (board) name, uppercased and sanitized to letters, and is uniform per board ([Prefix Derivation](#prefix-derivation)). Creation is the only minting surface: `tasks new` allocates the board prefix's next number and prints the assigned ID; the ID is the system's output, never a request.
 
-| Level | ID | Name |
-|-------|-----|------|
-| Parent | `AUTH-1` | User authentication |
-| Subtask | `AUTH-1-1` | Token refresh |
-| Subtask | `AUTH-1-2` | Session store |
-| Sub-subtask | `AUTH-1-2-1` | Redis adapter |
+| Concept | Example | Note |
+|---------|---------|------|
+| Flat per-board sequence | `TASKS-36`, `TASKS-37` | Sequential numbers in one uniform per-board series |
+| Parent-child pair | `TASKS-36` declares `TASKS-37` | Both IDs stay flat; the relation lives on `TASKS-36`'s dependency surface (a `**Child tasks:** TASKS-37` line), not in the IDs |
 
-Placeholder labels (`A`, `B`, `C`, `Task 1`, `Task 2`) or dot-and-letter suffixes (`AUTH-1.A`) MUST NOT substitute for a Task ID. Every task and subtask, including closure-spawned work and child task files, MUST receive a real numeric Task ID and a descriptive name.
+Placeholder labels (`A`, `B`, `C`, `Task 1`, `Task 2`) or dot-and-letter suffixes (`AUTH-1.A`) MUST NOT substitute for a Task ID. Every task and subtask, including closure-spawned work and child task files, MUST cite a real system-assigned Task ID and carry a descriptive name; breakdown entries never compose IDs, because creation mints them.
 
-### Standard Prefixes
+**Grandfathered IDs.** Boards that predate the flat contract keep their older shapes: hierarchical IDs (`ORCH-4-6-8`, `TASKS-1-3`) and topical prefixes (`LRU-`). Every read and write verb resolves those shapes unchanged; only `tasks new` mints IDs, and it mints flat ones. Because the ID series derives from the board name at creation, renaming a board starts a new series and its old series stays grandfathered (the board-name-stability assumption).
 
-| Prefix | Meaning |
-|--------|---------|
-| `AUTH` | Authentication-related |
-| `API` | API endpoints |
-| `UI` | User interface |
-| `TEST` | Testing tasks |
-| `DOCS` | Documentation |
-| `INFRA` | Infrastructure |
-| `TASK` | Generic tasks |
-| `EXPLORE` | Exploration/discovery |
+### Prefix Derivation
 
-Custom prefixes MAY be used when they improve clarity.
+The prefix is not chosen: `tasks new` derives it from the project (board) name, uppercased and sanitized to letters, and every ID a board mints carries the same prefix.
+
+| Project name | Derived prefix |
+|--------------|----------------|
+| `tasks` | `TASKS-` |
+| `dotfiles` | `DOTFILES-` |
+| `pi` | `PI-` |
+
+Topical and custom prefixes (for example `AUTH-`, `LRU-`) exist only as grandfathered shapes on existing boards; new creation is uniform, and grouping tasks by topic is the dashboard's job, not the prefix's.
 
 ## Task Lifecycle States
 
