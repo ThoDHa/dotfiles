@@ -71,7 +71,7 @@ ROLE_COMMANDS_advisor=(
 
 ROLE_COMMANDS_manager=(
 	'tasks init'
-	'tasks new --id MANAGER-1 --name "Manager Lifecycle Seed" --status Ready'
+	'tasks new --name "Manager Lifecycle Seed" --status Ready'
 	'tasks claim {{NEWFILE}} --owner orch4-9-1-fixture'
 	'tasks edit {{NEWFILE}} --section "Success Criteria" <<< "- [x] Lifecycle criterion (verdict: verified)"'
 	'tasks set {{NEWFILE}} Progress=25%'

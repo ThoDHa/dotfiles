@@ -176,8 +176,10 @@ exec_claim_generation() { # taskfile -> the claim's generation token on stdout
 # planner reads back, and a first Work Log checkpoint on the child.
 exec_seed_board() {
 	"$EXEC_TASKS" init >/dev/null
-	EXEC_PARENT="$("$EXEC_TASKS" new --id EXEC-1 --name "Execution Seed Parent" --status Ready --priority High)"
-	EXEC_CHILD="$("$EXEC_TASKS" new --id EXEC-2 --name "Execution Seed Child" --status Ready)"
+	# new prints two lines since the ID became system-assigned: the assigned
+	# ID first, the operational file path second; captures take the path.
+	EXEC_PARENT="$("$EXEC_TASKS" new --name "Execution Seed Parent" --status Ready --priority High | sed -n '2p')"
+	EXEC_CHILD="$("$EXEC_TASKS" new --name "Execution Seed Child" --status Ready | sed -n '2p')"
 	"$EXEC_TASKS" edit "$EXEC_PARENT" --section "Technical Approach" >/dev/null <<'EOF'
 **Strategy:** seeded strategy PROVEMARK for the executions.
 

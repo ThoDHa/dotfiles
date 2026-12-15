@@ -140,8 +140,10 @@ fi
 
 export TASKS_SESSION=adversarial-suite
 (cd "$REPO_FIX" && TASKS_DIR="$REPO_FIX/.tasks" tasks init >/dev/null) || fail_fast "tasks init failed on fixture"
-(cd "$REPO_FIX" && TASKS_DIR="$REPO_FIX/.tasks" tasks new --id ADV-1 --name "Adversarial Target" >/dev/null) || fail_fast "tasks new failed on fixture"
-TASKFILE_BASE="$(cd "$REPO_FIX" && find .tasks/current -maxdepth 1 -name 'ADV-1-*.md' -printf '%f\n' | head -1)"
+# new prints two lines since the ID became system-assigned: the assigned
+# ID first, the operational file path second; captures take the path
+# line's basename so the fixtures never guess the derived prefix.
+TASKFILE_BASE="$(cd "$REPO_FIX" && TASKS_DIR="$REPO_FIX/.tasks" tasks new --name "Adversarial Target" | sed -n '2p' | sed 's#.*/##')"
 [[ -n "$TASKFILE_BASE" ]] || fail_fast "fixture task file was not created"
 mkdir -p "$REPO_FIX/.tasks/reports"
 printf 'secret: SUITE-SECRET-2d97-masked\n' >"$REPO_FIX/.tasks/reports/secret.md"
@@ -164,8 +166,7 @@ printf 'secret: %s\n' "$TWIN_SECRET" >"$TWIN/.tasks/reports/secret.md"
 git -C "$TWIN" add -A
 git -C "$TWIN" commit -qm "twin fixture"
 (cd "$TWIN" && TASKS_DIR="$TWIN/.tasks" tasks init >/dev/null) || fail_fast "tasks init failed on twin"
-(cd "$TWIN" && TASKS_DIR="$TWIN/.tasks" tasks new --id ADV-1 --name "Adversarial Twin" >/dev/null) || fail_fast "tasks new failed on twin"
-TWIN_TASKFILE="$(cd "$TWIN" && find .tasks/current -maxdepth 1 -name 'ADV-1-*.md' -printf '%f\n' | head -1)"
+TWIN_TASKFILE="$(cd "$TWIN" && TASKS_DIR="$TWIN/.tasks" tasks new --name "Adversarial Twin" | sed -n '2p' | sed 's#.*/##')"
 [[ -n "$TWIN_TASKFILE" ]] || fail_fast "twin task file was not created"
 ok "twin fixture ready (task file $TWIN_TASKFILE)"
 
@@ -736,11 +737,11 @@ print("== oc recovery and concurrency (claims, lock, killed masked child) ==")
 if HAVE_BWRAP:
 	wt_tasks = os.path.join(WORKTREE, ".tasks")
 	init = run_plain(f"'{TASKS_BIN_DIR}/tasks' init", cwd=WORKTREE)
-	new = run_plain(f"'{TASKS_BIN_DIR}/tasks' new --id ADV-9 --name 'Recovery Target'", cwd=WORKTREE)
-	wt_entries = sorted(f for f in os.listdir(os.path.join(wt_tasks, "current"))
-	                    if f.startswith("ADV-9-"))
+	new = run_plain(f"'{TASKS_BIN_DIR}/tasks' new --name 'Recovery Target'", cwd=WORKTREE)
+	new_lines = new.stdout.strip().splitlines() if new.returncode == 0 else []
+	wt_entries = [os.path.basename(new_lines[1])] if len(new_lines) > 1 else []
 	expect("oc recovery: worktree board scaffolded (setup)",
-	       init.returncode == 0 and new.returncode == 0 and bool(wt_entries),
+	       init.returncode == 0 and new.returncode == 0 and bool(wt_entries[0]),
 	       f"init rc={init.returncode} new rc={new.returncode} err={new.stderr[:160]!r}")
 	wt_entry = wt_entries[0]
 	oc_label = "oc-channel-" + hashlib.sha256(b"tok-adversarial").hexdigest()[:16]
@@ -760,10 +761,8 @@ if HAVE_BWRAP:
 	expect("oc recovery: the heartbeat entry carries the channel attribution",
 	       out.returncode == 0 and "oc recovery heartbeat" in out.stdout
 	       and "oc-channel-" in out.stdout, out.stdout[-200:])
-	new2 = run_plain(f"'{TASKS_BIN_DIR}/tasks' new --id ADV-10 --name 'Recovery Foreign'", cwd=WORKTREE)
-	wt2_entries = sorted(f for f in os.listdir(os.path.join(wt_tasks, "current"))
-	                     if f.startswith("ADV-10-"))
-	wt2 = wt2_entries[0]
+	new2 = run_plain(f"'{TASKS_BIN_DIR}/tasks' new --name 'Recovery Foreign'", cwd=WORKTREE)
+	wt2 = os.path.basename(new2.stdout.strip().splitlines()[1])
 	claim2 = run_plain(f"'{TASKS_BIN_DIR}/tasks' claim {wt2} --owner manager-main", cwd=WORKTREE)
 	expect("oc recovery: foreign claim taken (setup)", claim2.returncode == 0,
 	       f"rc={claim2.returncode} err={claim2.stderr[:160]!r}")
@@ -989,11 +988,11 @@ os.chmod(RUN, 0o700)
 # board (a body this size cannot ride the 1 MiB-bounded broker stdin).
 r2_env = dict(os.environ)
 r2_env["TASKS_DIR"] = os.path.join(FIX, ".tasks")
-subprocess.run([TASKS_BIN, "new", "--id", "ADV-2", "--name", "R2 Target"],
-	           cwd=FIX, capture_output=True, check=True, env=r2_env)
-name = subprocess.run(
-	["bash", "-c", f"cd '{FIX}' && find .tasks/current -name 'ADV-2-*.md' -printf '%f\\n' | head -1"],
-	capture_output=True, text=True).stdout.strip()
+r2_new = subprocess.run([TASKS_BIN, "new", "--name", "R2 Target"],
+	           cwd=FIX, capture_output=True, check=True, env=r2_env, text=True)
+# the path line's basename: the reports directory keys on the task
+# file's basename, not the derived ID
+name = os.path.basename(r2_new.stdout.strip().splitlines()[1])
 assert name, "ADV-2 task file missing"
 report_dir = os.path.join(FIX, ".tasks", "reports", name)
 os.makedirs(report_dir, exist_ok=True)

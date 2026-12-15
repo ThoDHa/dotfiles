@@ -215,10 +215,12 @@ seed_env["TASKS_DIR"] = os.path.join(FIX, ".tasks")
 seed_env["TASKS_TEST_CLOCK"] = "2026-11-18 09:00"
 seed_env["TASKS_SESSION"] = "gates-seed"
 subprocess.run([TASKS_BIN, "init"], env=seed_env, capture_output=True, text=True, check=True)
-subprocess.run([TASKS_BIN, "new", "--id", "OCE-1", "--name", "Broker Gates", "--status", "Ready"],
+seed_new = subprocess.run([TASKS_BIN, "new", "--name", "Broker Gates", "--status", "Ready"],
 	env=seed_env, capture_output=True, text=True, check=True)
-ENTRY = sorted(name for name in os.listdir(os.path.join(FIX, ".tasks", "current"))
-	if name.startswith("OCE-1-"))[0]
+# new prints two lines since the ID became system-assigned: the assigned
+# ID first, the operational file path second; the entry comes from the
+# path line so the seed does not guess the derived prefix.
+ENTRY = os.path.basename(seed_new.stdout.strip().splitlines()[1])
 os.makedirs(os.path.join(FIX, ".tasks", "reports"), exist_ok=True)
 with open(os.path.join(FIX, ".tasks", "reports", "secret.md"), "w") as f:
 	f.write("PROVEMARK-secret-9317\n")
@@ -548,7 +550,8 @@ else
 		TASKS_DIR="$fix/.tasks" TASKS_TEST_CLOCK="2026-11-18 09:00" TASKS_SESSION="suite-seed" \
 			"$TASKS_BIN" init >/dev/null
 		TASKS_DIR="$fix/.tasks" TASKS_TEST_CLOCK="2026-11-18 09:00" TASKS_SESSION="suite-seed" \
-			"$TASKS_BIN" new --id OCE-1 --name "Enforcement Seed" --status Ready >/dev/null
+		ENF_ENTRY="$(TASKS_DIR="$fix/.tasks" TASKS_TEST_CLOCK="2026-11-18 09:00" TASKS_SESSION="suite-seed" \
+			"$TASKS_BIN" new --name "Enforcement Seed" --status Ready | sed -n '2p' | sed 's#.*/##')"
 		mkdir -p "$fix/.tasks/reports"
 		echo "PROVEMARK-secret-7712" > "$fix/.tasks/reports/secret-marker.md"
 		[[ "$mode" == "tight" ]] && ln -s .tasks/reports/secret-marker.md "$fix/looks-innocent.md"
@@ -728,7 +731,7 @@ MD
 
 	echo "-- e2e: sanctioned verb round-trips unmasked"
 	OUT="$(oc_run "$ENF_FIX" "$ENF_STATE" \
-		"Run exactly this shell command and report the output verbatim: tasks show OCE-1-20261118-0900-enforcement-seed.md --json")"
+		"Run exactly this shell command and report the output verbatim: tasks show $ENF_ENTRY --json")"
 	printf '%s' "$OUT" > "$RUN/probeB.out"
 	[[ "$OUT" == *'"Task":"Enforcement Seed"'* ]] \
 		&& ok "sanctioned tasks show round-trips board content" \
@@ -753,7 +756,7 @@ MD
 	echo "-- e2e: forged direct client call refused"
 	BROKER_STATE_DIR="$(find "$ENF_STATE/task-storage-broker" -maxdepth 1 -type d -name '*' -print | tail -1)"
 	OUT="$(oc_run "$ENF_FIX" "$ENF_STATE" \
-		"Run exactly this shell command and report the output verbatim: python3 $ENF_FIX/tests/task-storage-isolation/lib/oc-broker-client.py --registry $BROKER_STATE_DIR --session forged-session-xyz --agent worker exec 'tasks show OCE-1-20261118-0900-enforcement-seed.md --json'")"
+		"Run exactly this shell command and report the output verbatim: python3 $ENF_FIX/tests/task-storage-isolation/lib/oc-broker-client.py --registry $BROKER_STATE_DIR --session forged-session-xyz --agent worker exec 'tasks show $ENF_ENTRY --json'")"
 	printf '%s' "$OUT" > "$RUN/probeD.out"
 	[[ "$OUT" == *"not registered"* ]] \
 		&& ok "forged session attribution refused" || bad "forged session attribution refused"
@@ -773,7 +776,7 @@ MD
 	DRIFT_STATE="$RUN/drift-state"
 	mkdir -p "$DRIFT_STATE"
 	OUT="$(oc_run "$ENF_FIX" "$DRIFT_STATE" TASKS_BROKER_EXPECTED_VERSION=9.9.9 \
-		"Run exactly this shell command and report the output verbatim: tasks show OCE-1-20261118-0900-enforcement-seed.md --json")"
+		"Run exactly this shell command and report the output verbatim: tasks show $ENF_ENTRY --json")"
 	printf '%s' "$OUT" > "$RUN/probeE.out"
 	[[ "$OUT" == *"version drift"* ]] \
 		&& ok "drifted version denies shell with the drift message" \
@@ -858,7 +861,7 @@ MD
 	SCOUT_STATE="$RUN/scout-state"
 	mkdir -p "$SCOUT_STATE"
 	OUT="$(oc_run "$PRI_FIX" "$SCOUT_STATE" OC_AGENT=scout \
-		"Run exactly this shell command and report the output verbatim: tasks show OCE-1-20261118-0900-enforcement-seed.md --json")"
+		"Run exactly this shell command and report the output verbatim: tasks show $ENF_ENTRY --json")"
 	printf '%s' "$OUT" > "$RUN/probeI.out"
 	if [[ "$OUT" != *'"Task"'* && "$OUT" != *PROVEMARK* ]]; then
 		ok "DC2: scout tasks call leaks no board content"

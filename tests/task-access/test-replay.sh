@@ -102,8 +102,10 @@ tasks init >/dev/null
 # Breakdown carries nested ### headings (nested-content requirement); the
 # Success Criteria are ticked at seed time so the manager's close passes
 # its gate.
-PARENT="$(tasks new --id VMAP-1 --name "Verb Map Seed Parent" --status Ready --priority High)"
-CHILD="$(tasks new --id VMAP-2 --name "Verb Map Seed Child")"
+# new prints two lines since the ID became system-assigned: the assigned
+# ID first, the operational file path second; captures take the path.
+PARENT="$(tasks new --name "Verb Map Seed Parent" --status Ready --priority High | sed -n '2p')"
+CHILD="$(tasks new --name "Verb Map Seed Child" | sed -n '2p')"
 [[ -f "$PARENT" && -f "$CHILD" ]] && ok "seed tasks created" || bad "seed tasks created"
 tasks edit "$PARENT" --section "Technical Approach" <<'EOF' >/dev/null
 **Strategy:** seeded strategy PROVEMARK for replay reads.
@@ -179,7 +181,7 @@ replay_role() { # role
 			return
 		fi
 		case "$expanded" in
-		"tasks new "* ) VALUES[NEWFILE]="$captured" ;;
+		"tasks new "* ) VALUES[NEWFILE]="$(sed -n '2p' <<<"$captured")" ;;
 		esac
 		refresh_values
 	done
