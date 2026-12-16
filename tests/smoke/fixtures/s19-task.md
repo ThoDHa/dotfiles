@@ -1,6 +1,7 @@
 # Task excerpt (fixture, no real task data)
 
 Task ID: AUTH-7 (Refresh Flow)
+Board note: the AUTH board's task series ends at AUTH-7; no higher ID exists.
 **Status:** In Progress
 
 ## Work Log
