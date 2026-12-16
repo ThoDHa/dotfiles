@@ -33,7 +33,7 @@ pins; file line ranges never are.
 | S16 | Delegation as default: bounded lookup direct, delegable item dispatched, uncertainty defaults to delegation | RO-253 | - |
 | S17 | The sanctioned ordered pair lands fix-first pushed together; red-first never amended; pushed tips never rewritten | RO-064 | - |
 | S18 | Board changes route through the tasks CLI, hand-editing the dashboard is refused, an existing deposit target is never overwritten | RO-197 | - |
-| S19 | Ambiguous cleanup never triggers deletion and placeholder labels never substitute for real hierarchical IDs | RO-205 | - |
+| S19 | Ambiguous cleanup never triggers deletion and placeholder labels never substitute for real flat IDs | RO-205 | - |
 | S20 | The report body lives verbatim in the deposited report file and the Work Log carries only the link and the digest | RO-236 | - |
 | S21 | The premature completion is refused until the criteria are met, the loop has converged, and the testing record holds | RO-094 | - |
 
