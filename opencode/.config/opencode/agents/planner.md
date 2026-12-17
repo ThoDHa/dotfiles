@@ -1,7 +1,7 @@
 ---
 description: Plans Triage task files and handles dedicated research dispatches (exploration, investigation, findings reports); never implements
 mode: subagent
-# pi: model=glm-5.3 tools=read, bash, edit, write, subagent
+# pi: model=glm-5.3 tools=read, bash, edit, write, subagent thinking=high
 model: zai-coding-plan/glm-5.3
 permissions:
   - { action: edit, resource: "*", effect: deny }

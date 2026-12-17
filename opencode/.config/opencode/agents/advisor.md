@@ -1,7 +1,7 @@
 ---
 description: Advises the manager on substantive decisions (plan evaluations, reconciliation analysis, disposition and position drafts, request triage, synthesis, watchdog audits); evidence-anchored recommendations, never authors what it judges
 mode: subagent
-# pi: model=glm-5.3 tools=read, bash, write, subagent
+# pi: model=glm-5.3 tools=read, bash, write, subagent thinking=max
 model: zai-coding-plan/glm-5.3
 permissions:
   - { action: edit, resource: "*", effect: deny }

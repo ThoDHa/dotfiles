@@ -1,7 +1,7 @@
 ---
 description: "The fleet's code-writing agent: implements delegated units end to end"
 mode: subagent
-# pi: model=glm-5.3-flash tools=read, bash, edit, write
+# pi: model=glm-5.3-flash tools=read, bash, edit, write thinking=high
 model: zai-coding-plan/glm-5.3-flash
 permissions:
   - { action: edit, resource: "*", effect: allow }

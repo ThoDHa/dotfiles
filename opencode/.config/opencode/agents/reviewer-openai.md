@@ -1,7 +1,7 @@
 ---
 description: Reviews completed work via the simplify-review loop, critiques plan drafts before approval, and reports findings
 mode: subagent
-# pi: model=gpt-6.3-astra tools=read, bash, write, subagent
+# pi: model=gpt-6.3-astra tools=read, bash, write, subagent thinking=max
 model: openai/gpt-6.3-astra
 permissions:
   - { action: edit, resource: "*", effect: deny }

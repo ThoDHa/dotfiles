@@ -1,7 +1,7 @@
 ---
 description: "The fleet's code-writing agent: implements delegated units end to end"
 mode: subagent
-# pi: model=opencode-free/deepseek-v4.1-flash-free tools=read, bash, edit, write
+# pi: model=opencode-free/deepseek-v4.1-flash-free tools=read, bash, edit, write thinking=high
 model: opencode/deepseek-v4.1-flash-free
 permissions:
   - { action: edit, resource: "*", effect: allow }
