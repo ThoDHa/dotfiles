@@ -6,9 +6,12 @@
 # Each dual-harness source carries a "# pi: model=<bare-id> tools=<list>"
 # comment in its frontmatter; this script compiles that comment together
 # with the filename (the agent name), description, and body into a real
-# pi agent file under ~/.pi/agent/agents. An optional trailing "detach=false" token (after the
-# tools list) additionally emits a "detach: false" frontmatter key, which
-# bars the agent from detached (background) subagent dispatch in pi. The pi
+# pi agent file under ~/.pi/agent/agents. Two optional trailing tokens
+# extend the directive: "thinking=<level>" emits a "thinkingLevel: <level>"
+# frontmatter key (pi's per-agent thinking budget), and a trailing
+# "detach=false" emits a "detach: false" key, which bars the agent from
+# detached (background) subagent dispatch in pi. Token order: thinking
+# before detach, detach last. The pi
 # frontmatter is constructed, never copied
 # wholesale: pi's loader requires name and description, resolves bare
 # model ids against its default provider, and whitelists tools, while
@@ -77,6 +80,15 @@ for src in "$AGENT_SRC_DIR"/*.md; do
         tools="${tools%" detach=false"}"
     fi
 
+    # Optional trailing "thinking=<level>" directive token; like model and
+    # tools the value is unvalidated here, and the repo chart pin gates
+    # wrong values at the suite level.
+    thinking=""
+    if [[ "$tools" == *" thinking="* ]]; then
+        thinking="${tools##* thinking=}"
+        tools="${tools%" thinking=$thinking"}"
+    fi
+
     missing=()
     if [[ -z "$description" ]]; then missing+=("description"); fi
     if [[ -z "$model" ]]; then missing+=("model (in # pi: directive)"); fi
@@ -98,6 +110,9 @@ for src in "$AGENT_SRC_DIR"/*.md; do
         echo "description: $description"
         echo "model: $model"
         echo "tools: $tools"
+        if [[ -n "$thinking" ]]; then
+            echo "thinkingLevel: $thinking"
+        fi
         if [[ "$detach" == "false" ]]; then
             echo "detach: false"
         fi
@@ -107,7 +122,11 @@ for src in "$AGENT_SRC_DIR"/*.md; do
     mv "$tmp" "$out"
     trap - EXIT
 
-    echo "  $base.md -> $out (model=$model, tools=$tools)"
+    if [[ -n "$thinking" ]]; then
+        echo "  $base.md -> $out (model=$model, tools=$tools, thinking=$thinking)"
+    else
+        echo "  $base.md -> $out (model=$model, tools=$tools)"
+    fi
     generated=$((generated + 1))
 done
 

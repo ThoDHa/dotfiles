@@ -100,20 +100,28 @@ diff -r "$first_pass" "$fresh" >/dev/null 2>&1 \
 	|| bad "repeat generation to the same dir is byte-identical (idempotent overwrite)"
 
 # pi frontmatter shape: every generated file must open with exactly the
-# four keys pi's loader consumes (name, description, model, tools), a
-# bare or provider-qualified model id (worker-free pins the free
-# provider explicitly, so a provider prefix is legal), and the shared
-# body's first paragraph intact (the dual-harness preamble where the
-# source has one).
+# four keys pi's loader consumes (name, description, model, tools) plus
+# at most the two optional generator keys (a thinkingLevel line from a
+# "thinking=<level>" directive token, a "detach: false" line from
+# "detach=false"), a bare or provider-qualified model id (worker-free
+# pins the free provider explicitly, so a provider prefix is legal),
+# and the shared body's first paragraph intact (the dual-harness
+# preamble where the source has one).
 for f in "$fresh"/*.md; do
 	name="$(basename "$f" .md)"
-	head -n 6 "$f" | grep -qE '^---$' \
-		&& head -n 6 "$f" | grep -qE '^name: [a-z-]+$' \
-		&& head -n 6 "$f" | grep -qE '^description: .+$' \
-		&& head -n 6 "$f" | grep -qE '^model: [a-z0-9./-]+$' \
-		&& head -n 6 "$f" | grep -qE '^tools: [a-z, ]+$' \
-		&& ok "$name.md carries the four pi frontmatter keys with a bare or provider-qualified model id" \
-		|| bad "$name.md carries the four pi frontmatter keys with a bare or provider-qualified model id"
+	if awk 'NR == 1 && /^---$/{next} /^---$/{exit} {print}' "$f" | awk '
+		/^name: [a-z-]+$/ {name++; next}
+		/^description: .+$/ {desc++; next}
+		/^model: [a-z0-9.\/-]+$/ {model++; next}
+		/^tools: [a-z, ]+$/ {tools++; next}
+		/^thinkingLevel: [a-z]+$/ {thinking++; next}
+		/^detach: false$/ {detach++; next}
+		{unknown++}
+		END {exit !(name == 1 && desc == 1 && model == 1 && tools == 1 && thinking <= 1 && detach <= 1 && unknown == 0)}'; then
+		ok "$name.md carries the four required pi frontmatter keys (plus at most thinkingLevel and detach) with a bare or provider-qualified model id"
+	else
+		bad "$name.md carries the four required pi frontmatter keys (plus at most thinkingLevel and detach) with a bare or provider-qualified model id"
+	fi
 	if grep -qE '^model: [a-z0-9.-]+(/[a-z0-9.-]+)?$' "$f"; then
 		ok "$name.md model id is bare or provider-qualified (no empty segments, at most one slash)"
 	else
@@ -121,8 +129,24 @@ for f in "$fresh"/*.md; do
 	fi
 done
 
+# Thinking-chart emission pins: every chart source (the six EXT-36 chart
+# roles plus the three dual-model variants mirroring their role's level,
+# per PI-4 Decision Log DC-3) must compile its exact chart level into a
+# thinkingLevel key. The values mirror the chart canonical in the pi
+# repo's tests/subagent-thinking-level.test.mjs (CHART_LEVELS); the
+# shape contract above accepts a key-less file, and on CI no deployed-
+# fleet pin exists, so a dropped or mistyped directive token would
+# otherwise surface only as a red pin on chart-carrying hosts.
+for entry in advisor:max advisor-openai:max planner:high reviewer:max reviewer-openai:max worker:high worker-free:high verifier:low scout:low; do
+	chart_name="${entry%%:*}"
+	chart_level="${entry##*:}"
+	grep -qE "^thinkingLevel: $chart_level$" "$fresh/$chart_name.md" \
+		&& ok "$chart_name.md compiles the chart thinking level ($chart_level)" \
+		|| bad "$chart_name.md compiles the chart thinking level ($chart_level)"
+done
+
 # Detach policy pin: scout is dispatchable detached, so the generated
-# file must not carry the generator's optional fifth key. Without this
+# file must not carry the generator's optional detach key. Without this
 # assertion two silent regression paths can stay green, both re-barring
 # scout from background dispatch: the " detach=false" token quietly
 # returning to scout's compile directive leaves every other file
