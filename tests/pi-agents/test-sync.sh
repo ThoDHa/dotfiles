@@ -103,8 +103,8 @@ diff -r "$first_pass" "$fresh" >/dev/null 2>&1 \
 # four keys pi's loader consumes (name, description, model, tools) plus
 # at most the two optional generator keys (a thinkingLevel line from a
 # "thinking=<level>" directive token, a "detach: false" line from
-# "detach=false"), a bare or provider-qualified model id (worker-free
-# pins the free provider explicitly, so a provider prefix is legal),
+# "detach=false"), a bare or provider-qualified model id (a provider
+# prefix stays legal for any agent pinning one),
 # and the shared body's first paragraph intact (the dual-harness
 # preamble where the source has one).
 for f in "$fresh"/*.md; do
@@ -130,14 +130,13 @@ for f in "$fresh"/*.md; do
 done
 
 # Thinking-chart emission pins: every chart source (the six EXT-36 chart
-# roles plus the three dual-model variants mirroring their role's level,
-# per PI-4 Decision Log DC-3) must compile its exact chart level into a
-# thinkingLevel key. The values mirror the chart canonical in the pi
+# roles, per PI-4 Decision Log DC-3) must compile its exact chart level
+# into a thinkingLevel key. The values mirror the chart canonical in the pi
 # repo's tests/subagent-thinking-level.test.mjs (CHART_LEVELS); the
 # shape contract above accepts a key-less file, and on CI no deployed-
 # fleet pin exists, so a dropped or mistyped directive token would
 # otherwise surface only as a red pin on chart-carrying hosts.
-for entry in advisor:max advisor-openai:max planner:high reviewer:max reviewer-openai:max worker:high worker-free:high verifier:low scout:low; do
+for entry in advisor:max planner:high reviewer:max worker:high verifier:low scout:low; do
 	chart_name="${entry%%:*}"
 	chart_level="${entry##*:}"
 	grep -qE "^thinkingLevel: $chart_level$" "$fresh/$chart_name.md" \

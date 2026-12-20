@@ -312,7 +312,7 @@ stop_reason positive
 retry.count positive
 retry.evidence null
 restart.of_session_id null
-restart.engine_log positive
+restart.engine_log null
 nested.children empty
 nested.children positive
 attribution.method positive
@@ -341,7 +341,9 @@ checks = {
 		for r in records for c in r["nested"]["children"]),
 	"retry.count above zero": has(lambda r: r["retry"]["count"] > 0),
 	"attribution window confidence": any(r["attribution"]["confidence"] == "window" for r in records),
-	"restart linkage present": any(r["restart"]["of_session_id"] is not None for r in records),
+	"restart null form everywhere": all(
+		r["restart"] == {"of_session_id": None, "engine_log": None}
+		for r in records),
 	"nested child with null exit_code": any(
 		c["exit_code"] is None for r in records for c in r["nested"]["children"]),
 	"unattributed record carries the populated batch": any(

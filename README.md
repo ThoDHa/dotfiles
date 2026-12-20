@@ -62,7 +62,6 @@ dotfiles/
 │   │   └── task-files/SKILL.md
 │   └── .local/bin/     # -> ~/.local/bin (AI phase only)
 │       ├── oc-continue
-│       ├── pi-continue
 │       ├── task-metrics
 │       └── tasks       # -> the tasks store's bin/tasks (relative symlink)
 ├── bootstrap/          # Setup scripts (not stowed)
@@ -118,7 +117,7 @@ targets, and each test suite); this table keeps only the highlights.
 | `isort` | `~/.config/isort/` | Python import sorter config |
 | `opencode` | `~/.config/opencode/` | OpenCode AI rules; stowed only when `opencode` is installed |
 | `claudecode` | `~/.claude/` | Claude Code settings, the shared AGENTS.md link (CLAUDE.md -> ~/.pi/agent/AGENTS.md), and skills link; stowed only when `claude` is installed |
-| `agents` | `~/.agents/skills/`, `~/.local/bin/` | Shared agent skills (used by opencode, Claude Code, pi) plus the helper scripts (oc-continue, pi-continue, task-metrics, the tasks CLI) |
+| `agents` | `~/.agents/skills/`, `~/.local/bin/` | Shared agent skills (used by opencode, Claude Code, pi) plus the helper scripts (oc-continue, task-metrics, the tasks CLI) |
 
 The tracked `claudecode/.claude/CLAUDE.md` link resolves relative to the in-package location, so the checkout must sit exactly two directory levels below `$HOME` (as `~/dev/.dotfiles` does); once the pi side is deployed, `make stow-claudecode` fails its post-stow check at any other depth. The AI bootstrap deploys Claude Code after the pi step when both are selected. If pi is not present, `make test-links` remains the backstop.
 
@@ -220,7 +219,7 @@ layout, a plain stow aborts with `existing target is not owned by stow:
 to replace them). The migration removes the stale helper links, then stows:
 
 ```bash
-rm ~/.local/bin/oc-continue ~/.local/bin/pi-continue \
+rm ~/.local/bin/oc-continue \
    ~/.local/bin/task-metrics ~/.local/bin/tasks
 make stow
 ```

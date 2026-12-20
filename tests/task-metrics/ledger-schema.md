@@ -34,7 +34,7 @@ One record per model invocation (pi assistant message, opencode assistant messag
 | `duration_ms` | integer >= 0 or null | per-message timestamp delta (pi 4) | `time_created` to `time_updated` delta (oc 1) |
 | `stop_reason` | non-empty string, required | assistant `stopReason` (pi 1) | `step-finish` part `reason` (oc 1) |
 | `retry` | object, required (see below) | derived: error-class stop reasons, repeat invocations, engine.log joins (pi 3) | derived: step-finish reasons, oc-continue engine.log joins (oc 4) |
-| `restart` | object, required (see below) | pi-continue engine.log park/restart cycles (pi 3) | oc-continue engine.log session/park/complete lines (oc 4) |
+| `restart` | object, required (see below) | not derivable; always the null form (the pi-continue engine.log source left with the helper's removal) | oc-continue engine.log session/park/complete lines (oc 4) |
 | `nested` | object, required (see below) | subagent toolResult `details.results[]` (pi 2) | `session_v2.parent_id` chains (oc 2) |
 | `attribution` | object, required (see below) | derived: cwd, task-file references, dispatch windows | derived: same sources |
 
@@ -44,7 +44,7 @@ The cost object carries `amount` (number or null) and `source` (`reported` when 
 
 The retry object carries `count` (integer >= 0) and `evidence` (`stop-reason`, `invocation-repeat`, `engine-log`, or null). A nonzero count requires an evidence class and a zero count forbids one; retries are derived signals, never invented from silence.
 
-The restart object carries `of_session_id` (string or null) and `engine_log` (string or null), referencing the prior session and the engine.log line that evidences the park/restart cycle. Either may stand alone.
+The restart object carries `of_session_id` (string or null) and `engine_log` (string or null), referencing the prior session and the engine.log line that evidences the park/restart cycle. Either may stand alone. The pi extractor writes only the null form since the pi-continue helper's removal took its engine.log source with it; opencode restarts carry the oc-continue park/restart join.
 
 The nested object carries `child_count` (integer >= 0, equal to the children array length) and `children` (array of child records, possibly empty).
 

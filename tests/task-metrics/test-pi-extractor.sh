@@ -9,9 +9,7 @@
 # pairing via the toolResult toolCallId join with a parentId fallback
 # (the live parallel fan-out chains toolResults; both the chained
 # shape and the no-toolCallId fallback are pinned), retry evidence
-# classes (stop-reason, invocation-repeat), the pi-continue engine.log
-# park/restart join and the interrupted-park stale-state regression,
-# attribution (cwd-match worktree normalization, task-file-reference,
+# classes (stop-reason, invocation-repeat), attribution (cwd-match worktree normalization, task-file-reference,
 # unattributed with the populated and absent batch forms), manager
 # attribution through the per-run system-message addendum (manager-body
 # opening-marker containment: positive, plain negative, decoy warning,
@@ -31,7 +29,6 @@ EXTRACTOR="$REPO_ROOT/agents/.local/bin/task-metrics"
 VALIDATOR="$SUITE_DIR/validate-ledger.py"
 FIXTURES="$SUITE_DIR/fixtures/pi-store"
 SESSIONS="$FIXTURES/sessions"
-ENGINE_LOG="$FIXTURES/engine.log"
 
 source "$REPO_ROOT/tests/lib/harness.sh"
 
@@ -64,29 +61,25 @@ run_extractor "$ROOT/unknown.jsonl" "$ROOT/unknown.rc" --session-dir "$SESSIONS"
 assert_eq "unknown mode exits 2" "2" "$(cat "$ROOT/unknown.rc")"
 run_extractor "$ROOT/missing-dir.jsonl" "$ROOT/missing-dir.rc" --session-dir "$ROOT/no-such-dir"
 assert_eq "missing session dir exits 2" "2" "$(cat "$ROOT/missing-dir.rc")"
-run_extractor "$ROOT/missing-log.jsonl" "$ROOT/missing-log.rc" --session-dir "$SESSIONS" --engine-log "$ROOT/absent.log"
-assert_eq "explicit missing engine log exits 2" "2" "$(cat "$ROOT/missing-log.rc")"
+run_extractor "$ROOT/unknown-flag.jsonl" "$ROOT/unknown-flag.rc" --session-dir "$SESSIONS" --engine-log "$ROOT/absent.log"
+assert_eq "unknown engine-log flag exits 2" "2" "$(cat "$ROOT/unknown-flag.rc")"
 mkdir -p "$ROOT/empty-store/sessions"
 run_extractor "$ROOT/empty.jsonl" "$ROOT/empty.rc" --session-dir "$ROOT/empty-store/sessions"
 assert_eq "empty store exits 0 with zero records" "0" "$(cat "$ROOT/empty.rc")"
 assert_eq "empty store emits an empty ledger" "0" "$(wc -l < "$ROOT/empty.jsonl" | tr -d ' ')"
 
 echo "== extraction validates against the ledger contract =="
-run_extractor "$ROOT/main.jsonl" "$ROOT/main.rc" --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG"
+run_extractor "$ROOT/main.jsonl" "$ROOT/main.rc" --session-dir "$SESSIONS"
 assert_eq "extraction exits 0" "0" "$(cat "$ROOT/main.rc")"
 assert_eq "extraction emits 7 records" "7" "$(wc -l < "$ROOT/main.jsonl" | tr -d ' ')"
 python3 "$VALIDATOR" "$ROOT/main.jsonl" > "$ROOT/validate.out" 2>&1
 assert_eq "extracted ledger validates" "0" "$?"
 assert_contains "validation summary counts the invocations" "$(cat "$ROOT/validate.out")" "invocation: 7"
-assert_contains "extraction summary names the restart join" "$(cat "$ROOT/main.jsonl.err")" \
-	"1 restart cycle(s) joined"
 
 echo "== per-record field fidelity =="
 fidelity_gaps="$(python3 - "$ROOT/main.jsonl" <<'PYEOF'
 import json, sys
 
-PARK_LINE = ("2026-11-06T09:04:30-05:00 session 1: quota-hit 1 of budget 3; "
-	"parking 600s until session 2")
 A = "aaa00001-0000-0000-0000-000000000001"
 B = "bbb00002-0000-0000-0000-000000000002"
 CWD_ATTR = {"method": "cwd-match", "confidence": "exact",
@@ -104,14 +97,14 @@ def child(agent, model, exit_code, stop, tokens, cost, turns):
 
 
 def invocation(session, message, timestamp, tokens, cost, duration, stop,
-		retry=NO_RETRY, restart=NO_RESTART, children=None, attr=CWD_ATTR):
+		retry=NO_RETRY, children=None, attr=CWD_ATTR):
 	kids = children or []
 	return {"schema_version": "1.0", "record_type": "invocation",
 		"timestamp": timestamp, "harness": "pi", "session_id": session,
 		"message_id": message, "agent_role": None, "model": "glm-5.3",
 		"provider": "zai", "tokens": tokens, "cost": cost,
 		"duration_ms": duration, "stop_reason": stop, "retry": retry,
-		"restart": restart, "nested": {"child_count": len(kids), "children": kids},
+		"restart": NO_RESTART, "nested": {"child_count": len(kids), "children": kids},
 		"attribution": attr}
 
 
@@ -151,7 +144,6 @@ expected = [
 		{"input": 700, "output": 150, "cache_read": 1100, "cache_write": 0,
 			"reasoning": 20}, {"amount": 0.0008, "source": "reported"}, 25000,
 		"toolUse", attr=REF_ATTR,
-		restart={"of_session_id": A, "engine_log": PARK_LINE},
 		children=[child("reviewer", "glm-5.3", 0, "stop",
 			{"input": 300, "output": 100, "cache_read": 800, "cache_write": 0},
 			{"amount": 0.001, "source": "reported"}, 2)]),
@@ -199,8 +191,8 @@ assert_no_output "chained fan-out joins via toolCallId and the no-toolCallId row
 
 echo "== read-only, determinism, append, env honoring =="
 before="$(store_fingerprint "$FIXTURES")"
-run_extractor "$ROOT/det1.jsonl" "$ROOT/det1.rc" --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG"
-run_extractor "$ROOT/det2.jsonl" "$ROOT/det2.rc" --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG"
+run_extractor "$ROOT/det1.jsonl" "$ROOT/det1.rc" --session-dir "$SESSIONS"
+run_extractor "$ROOT/det2.jsonl" "$ROOT/det2.rc" --session-dir "$SESSIONS"
 after="$(store_fingerprint "$FIXTURES")"
 assert_eq "fixture store untouched (read-only)" "$before" "$after"
 if cmp -s "$ROOT/det1.jsonl" "$ROOT/det2.jsonl"; then
@@ -208,8 +200,7 @@ if cmp -s "$ROOT/det1.jsonl" "$ROOT/det2.jsonl"; then
 else
 	bad "extraction is deterministic (byte-identical reruns)"
 fi
-PI_CODING_AGENT_SESSION_DIR="$SESSIONS" "$EXTRACTOR" pi \
-	--engine-log "$ENGINE_LOG" > "$ROOT/env.jsonl" 2> "$ROOT/env.jsonl.err"
+PI_CODING_AGENT_SESSION_DIR="$SESSIONS" "$EXTRACTOR" pi > "$ROOT/env.jsonl" 2> "$ROOT/env.jsonl.err"
 assert_eq "PI_CODING_AGENT_SESSION_DIR honors the store" "0" "$?"
 if cmp -s "$ROOT/det1.jsonl" "$ROOT/env.jsonl"; then
 	ok "env-selected store extracts identically to --session-dir"
@@ -221,7 +212,7 @@ fi
 # non-UTC TZ must be byte-identical to the baseline run; a producer change
 # that relabeled naive local wall-clock as UTC would break this comparison
 # on any non-UTC host.
-TZ=Asia/Tokyo "$EXTRACTOR" pi --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG" \
+TZ=Asia/Tokyo "$EXTRACTOR" pi --session-dir "$SESSIONS" \
 	> "$ROOT/tz.jsonl" 2> "$ROOT/tz.jsonl.err"
 assert_eq "pi extractor exits 0 under a non-UTC TZ" "0" "$?"
 if cmp -s "$ROOT/det1.jsonl" "$ROOT/tz.jsonl"; then
@@ -229,8 +220,8 @@ if cmp -s "$ROOT/det1.jsonl" "$ROOT/tz.jsonl"; then
 else
 	bad "pi extractor stamps are byte-identical under a non-UTC TZ (true UTC passthrough)"
 fi
-run_extractor "$ROOT/append.jsonl" "$ROOT/append.rc" --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG" --output "$ROOT/append.jsonl"
-run_extractor "$ROOT/append2.jsonl" "$ROOT/append.rc" --session-dir "$SESSIONS" --engine-log "$ENGINE_LOG" --output "$ROOT/append.jsonl"
+run_extractor "$ROOT/append.jsonl" "$ROOT/append.rc" --session-dir "$SESSIONS" --output "$ROOT/append.jsonl"
+run_extractor "$ROOT/append2.jsonl" "$ROOT/append.rc" --session-dir "$SESSIONS" --output "$ROOT/append.jsonl"
 assert_eq "second --output run appends rather than rewrites" "14" "$(wc -l < "$ROOT/append.jsonl" | tr -d ' ')"
 validate_rc=0
 python3 "$VALIDATOR" "$ROOT/append.jsonl" > "$ROOT/append-validate.out" 2>&1 || validate_rc=$?
@@ -242,7 +233,7 @@ rm -rf "$ROOT/corrupt-store"
 cp -r "$FIXTURES" "$ROOT/corrupt-store"
 first_session="$(find "$ROOT/corrupt-store/sessions" -name "2026-11-06T14*" | head -1)"
 sed -i '3a not json at all' "$first_session"
-run_extractor "$ROOT/corrupt.jsonl" "$ROOT/corrupt.rc" --session-dir "$ROOT/corrupt-store/sessions" --engine-log "$ROOT/corrupt-store/engine.log"
+run_extractor "$ROOT/corrupt.jsonl" "$ROOT/corrupt.rc" --session-dir "$ROOT/corrupt-store/sessions"
 assert_eq "corrupt line does not fail extraction" "0" "$(cat "$ROOT/corrupt.rc")"
 assert_eq "records after the corrupt line still extract" "7" "$(wc -l < "$ROOT/corrupt.jsonl" | tr -d ' ')"
 assert_contains "corrupt line warns on stderr naming the file" "$(cat "$ROOT/corrupt.jsonl.err")" "warning"
@@ -338,9 +329,8 @@ printf '%s\n' \
 	'{"type":"message","id":"m-d-0002","parentId":"u-d-0001","timestamp":"2026-11-06T17:00:20.000Z","message":{"role":"assistant","provider":"zai","model":"glm-5.3","stopReason":"stop","durationMs":5000,"usage":{"input":110,"output":10,"cacheRead":30,"cacheWrite":0,"reasoning":0,"cost":{"total":0.0001}},"content":[]}}' \
 	'{"type":"message","id":"t-d-orphan","parentId":"u-d-0001","timestamp":"2026-11-06T17:00:30.000Z","message":{"role":"toolResult","toolCallId":"tc-d-orphan","toolName":"subagent","isError":false,"durationMs":4000,"content":[{"type":"text","text":"orphan result"}],"details":{"mode":"json","agentScope":"project","results":[{"agent":"lost","agentSource":"user","task":"work","exitCode":0,"stopReason":"stop","model":"glm-5.3","usage":{"input":10,"output":5,"cacheRead":10,"cacheWrite":0,"cost":0.0001,"contextTokens":40,"turns":1},"messages":[]}]}}}' \
 	> "$ROOT/unattached-store/sessions/2026-11-06T17-00-00-000Z_ddd00004-0000-0000-0000-000000000004.jsonl"
-: > "$ROOT/unattached-empty.log"
 run_extractor "$ROOT/unattached.jsonl" "$ROOT/unattached.rc" \
-	--session-dir "$ROOT/unattached-store/sessions" --engine-log "$ROOT/unattached-empty.log"
+	--session-dir "$ROOT/unattached-store/sessions"
 assert_eq "an unattached result group does not fail extraction" "0" "$(cat "$ROOT/unattached.rc")"
 assert_contains "an unattached group warns naming its source entry" "$(cat "$ROOT/unattached.jsonl.err")" \
 	"entry t-d-orphan subagent result group resolves under neither"
@@ -362,78 +352,6 @@ assert_eq "both assistant records still emit past the unattached group" "2" \
 	"$(wc -l < "$ROOT/unattached.jsonl" | tr -d ' ')"
 python3 "$VALIDATOR" "$ROOT/unattached.jsonl" >/dev/null 2>&1
 assert_eq "unattached-group output validates" "0" "$?"
-
-echo "== engine.log absence leaves restarts null =="
-default_rc=0
-PI_CONTINUE_STATE_DIR="$ROOT/quiet-state" "$EXTRACTOR" pi --session-dir "$SESSIONS" \
-	> "$ROOT/default-log.jsonl" 2> "$ROOT/default-log.jsonl.err" || default_rc=$?
-assert_eq "default engine.log absent from an empty state dir extracts" "0" "$default_rc"
-assert_contains "default engine.log absence warns on stderr" "$(cat "$ROOT/default-log.jsonl.err")" \
-	"default engine log"
-assert_contains "default engine.log absence names the resolved path" "$(cat "$ROOT/default-log.jsonl.err")" \
-	"$ROOT/quiet-state"
-restart_gaps="$(python3 - "$ROOT/default-log.jsonl" <<'INNEREOF'
-import json, sys
-problems = []
-for line in open(sys.argv[1], encoding="utf-8"):
-	record = json.loads(line)
-	if record["restart"] != {"of_session_id": None, "engine_log": None}:
-		problems.append(f"{record['message_id']}: restart not null without engine.log")
-print("\n".join(problems))
-INNEREOF
-)"
-assert_no_output "records carry null restarts without an engine log" "$restart_gaps"
-default_rc=0
-PI_CONTINUE_STATE_DIR="$FIXTURES" "$EXTRACTOR" pi --session-dir "$SESSIONS" \
-	> "$ROOT/default-log.jsonl" 2> "$ROOT/default-log.jsonl.err" || default_rc=$?
-assert_eq "default engine.log present in the state dir extracts" "0" "$default_rc"
-if cmp -s "$ROOT/main.jsonl" "$ROOT/default-log.jsonl"; then
-	ok "default engine.log resolution extracts identically to --engine-log"
-else
-	bad "default engine.log resolution extracts identically to --engine-log"
-fi
-
-echo "== interrupted park clears stale restart state =="
-INTERRUPTED_LOG="$FIXTURES/engine-interrupted.log"
-run_extractor "$ROOT/interrupted.jsonl" "$ROOT/interrupted.rc" --session-dir "$SESSIONS" --engine-log "$INTERRUPTED_LOG"
-assert_eq "interrupted-park store extracts" "0" "$(cat "$ROOT/interrupted.rc")"
-assert_contains "stale interrupted park does not complete a cycle" "$(cat "$ROOT/interrupted.jsonl.err")" \
-	"1 restart cycle(s) joined"
-interrupted_gaps="$(python3 - "$ROOT/interrupted.jsonl" <<'PYEOF'
-import json, sys
-CLEAN_PARK = ("2026-11-06T09:14:31-05:00 session 1: quota-hit 1 of budget 3; "
-	"parking 600s until session 2")
-A = "aaa00001-0000-0000-0000-000000000001"
-problems = []
-for line in open(sys.argv[1], encoding="utf-8"):
-	record = json.loads(line)
-	restart = record["restart"]
-	if record["session_id"] == A and restart != {"of_session_id": None, "engine_log": None}:
-		problems.append(f"{record['message_id']}: interrupted park leaked a restart {restart!r}")
-	if record["message_id"] == "m-b-0001" and restart != {"of_session_id": A, "engine_log": CLEAN_PARK}:
-		problems.append(f"m-b-0001: expected the clean park cycle, got {restart!r}")
-	if record["message_id"] == "m-b-0002" and restart != {"of_session_id": None, "engine_log": None}:
-		problems.append(f"m-b-0002: unexpected restart {restart!r}")
-print("\n".join(problems))
-PYEOF
-)"
-assert_no_output "only the clean post-restart cycle joins, on the run-2 record" "$interrupted_gaps"
-head -5 "$INTERRUPTED_LOG" > "$ROOT/log-ends-at-stop.log"
-run_extractor "$ROOT/truncated.jsonl" "$ROOT/truncated.rc" --session-dir "$SESSIONS" --engine-log "$ROOT/log-ends-at-stop.log"
-assert_eq "log ending at stopped-by-user extracts" "0" "$(cat "$ROOT/truncated.rc")"
-assert_contains "park followed by stopped-by-user yields no cycle" "$(cat "$ROOT/truncated.jsonl.err")" \
-	"0 restart cycle(s) joined"
-truncated_gaps="$(python3 - "$ROOT/truncated.jsonl" <<'PYEOF'
-import json, sys
-problems = []
-for line in open(sys.argv[1], encoding="utf-8"):
-	record = json.loads(line)
-	if record["restart"] != {"of_session_id": None, "engine_log": None}:
-		problems.append(f"{record['message_id']}: restart joined without a completed cycle")
-print("\n".join(problems))
-PYEOF
-)"
-assert_no_output "records carry null restarts when the log ends at an interrupted park" "$truncated_gaps"
 
 echo "== make wiring =="
 grep -Eq '^test:.*(^| )test-pi-extractor( |$)' "$REPO_ROOT/Makefile" \

@@ -96,7 +96,7 @@ AGENTS_MD_GENERATOR := $(CURDIR)/pi/generate-agents-md.sh
 
 .PHONY: all stow unstow restow dry-run status install uninstall run build help bootstrap verify
 .PHONY: bootstrap-ai stow-base stow-ai clean-stow-base clean-stow-base-shell restow-base-shell build-ai run-ai check-bootstrap install-opencode install-claude install-pi clean-stow-opencode
-.PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
+.PHONY: clean-stow readopt test test-links test-rules test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-task-storage-opencode test-task-storage-adversarial test-pi-extractor test-oc-continue test-pi test-smoke lint-corpus test-gate-wiring check verify-inner
 .PHONY: stow-claudecode sync-pi-agents test-pi-agents pin-manager-body sync-agents-md test-agents-md
 
 # Default target
@@ -601,7 +601,7 @@ endef
 CORPUS_GATES := lint-corpus test-agents-md test-pi-agents
 
 # Test deployment completeness, symlinks, and opencode rules loading
-test: lint-corpus test-gate-wiring test-smoke test-links check-bootstrap test-rules test-task-metrics test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+test: lint-corpus test-gate-wiring test-smoke test-links check-bootstrap test-rules test-task-metrics test-pi-extractor test-oc-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "All tests passed!"
 
@@ -619,7 +619,7 @@ check: test
 # exit code can mask an individual suite failure (the coding standards'
 # Test Suite Invocation rule).
 verify-inner: export ISOLATION_ALLOW_DEGRADED := 1
-verify-inner: lint-corpus test-gate-wiring test-smoke check-bootstrap test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-pi-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
+verify-inner: lint-corpus test-gate-wiring test-smoke check-bootstrap test-task-metrics test-task-access-drift test-task-access-replay test-task-access-tierb test-pi-extractor test-oc-continue test-agents-md test-pi-agents test-pi test-task-storage-opencode test-task-storage-adversarial
 	@echo ""
 	@echo "Running the tasks-store suites through the container mount..."
 	@bash /root/tasks/tests/tasks/test-tasks.sh
@@ -794,12 +794,6 @@ test-oc-continue: $(CORPUS_GATES)
 	@echo "Testing oc-continue runner..."
 	@bash tests/oc-continue/test-oc-continue.sh
 
-# Test the pi-continue runner (quota-riding supervisor: attach-only
-# sessions, marker protocol, hermetic fake pi)
-test-pi-continue: $(CORPUS_GATES)
-	@echo "Testing pi-continue runner..."
-	@bash tests/pi-continue/test-pi-continue.sh
-
 # Test the versioned metrics ledger contract (schema, validator, fixtures)
 test-task-metrics: $(CORPUS_GATES)
 	@echo "Testing task-metrics ledger contract..."
@@ -898,7 +892,7 @@ help:
 	@echo "  make pin-manager-body   - Regenerate the manager body digest pin (rejects missing or empty body)"
 	@echo ""
 	@echo "Testing:"
-	@echo "  make test        - Run all tests (corpus lint + symlinks + rules + tasks + oc-continue + pi-continue + pi)"
+	@echo "  make test        - Run all tests (corpus lint + symlinks + rules + tasks + oc-continue + pi)"
 	@echo "  make check       - Alias for make test"
 	@echo "  make lint-corpus - Mechanical corpus lint (dashes, links, INVENTORY sync)"
 	@echo "  make test-gate-wiring - Prove every suite target carries the corpus gates (wiring pin)"
@@ -906,7 +900,6 @@ help:
 	@echo "  make test-links  - Verify stow deployment completeness and symlinks"
 	@echo "  make test-rules  - Verify opencode loads all rules files"
 	@echo "  make test-oc-continue - Verify the oc-continue runner"
-	@echo "  make test-pi-continue - Verify the pi-continue runner (quota-riding supervisor)"
 	@echo "  make test-agents-md - Verify ~/.pi/agent/AGENTS.md matches a fresh generation of the opencode rules"
 	@echo "  make test-pi-agents - Verify ~/.pi/agent/agents matches a fresh compilation of the fleet"
 	@echo "  make test-pi     - Verify the pi integration contract (feed parsers, gates, seed repo guard)"
