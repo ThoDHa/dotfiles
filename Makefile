@@ -279,11 +279,14 @@ test-links:
 	$(call check_deploy_completeness,$(STOW_PACKAGES))
 	@echo "Symlink tests passed!"
 
-# The reduced test surface: the bootstrap phase checks and the
-# deployment-completeness walk.
-test: check-bootstrap test-links
+# Deployment completeness (local only — requires stowed packages)
+check-deploy: test-links
+
+# The reduced test surface: the bootstrap phase checks
+test: check-bootstrap
 	@echo ""
 	@echo "All tests passed!"
+	@echo "Deployment completeness: run 'make check-deploy' locally"
 
 check: test
 
