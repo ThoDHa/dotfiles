@@ -1,0 +1,49 @@
+name: base
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Structure tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run phase isolation and package validation
+        run: make test
+
+  docker:
+    name: Docker bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the base image
+        run: docker build --target base -t dotfiles-base-test -f bootstrap/Dockerfile .
+      - name: Smoke test the container
+        run: |
+          echo 'echo "container works" && exit 0' | docker run --rm dotfiles-base-test /bin/zsh -c 'source ~/.zshrc && echo "zsh loaded" && exit 0'
+
+  stow:
+    name: Stow dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stow
+        run: sudo apt-get update && sudo apt-get install -y stow
+      - name: Dry-run stow
+        run: |
+          # Verify stow can parse each package without errors
+          for pkg in shell tmux isort; do
+            echo "Testing package: $pkg"
+            stow --dir . --target "$HOME" --no-folding --dry-run --verbose "$pkg" || {
+              echo "FAIL: stow cannot process $pkg"
+              exit 1
+            }
+          done
+          echo "All packages stow-parseable"

@@ -182,6 +182,23 @@ build:
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 
+# Validate stow package structure (no deployment, just structure)
+validate:
+	@echo "Validating stow packages..."
+	@for pkg in $(STOW_PACKAGES); do \
+		if [ ! -d "$$pkg" ]; then \
+			echo "FAIL: package directory '$$pkg' missing"; \
+			exit 1; \
+		fi; \
+		if [ -z "$$(find $$pkg -type f -o -type l 2>/dev/null | head -1)" ]; then \
+			echo "FAIL: package '$$pkg' is empty"; \
+			exit 1; \
+		fi; \
+		echo "  $$pkg: OK ($$(find $$pkg -type f | wc -l) files)"; \
+	done
+	@echo "Package validation passed."
+
+
 # GNU stow's built-in default ignore list (man stow, "Ignore Lists") plus
 # .stow-local-ignore control files: stow never deploys these, so the
 # deployment completeness walk must skip them too. The trailing (/|$) makes
@@ -283,7 +300,7 @@ test-links:
 check-deploy: test-links
 
 # The reduced test surface: the bootstrap phase checks
-test: check-bootstrap
+test: check-bootstrap validate
 	@echo ""
 	@echo "All tests passed!"
 	@echo "Deployment completeness: run 'make check-deploy' locally"
