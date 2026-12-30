@@ -229,7 +229,7 @@ step_system_packages() {
         git curl wget zip unzip tree stow patch \
         zsh \
         gcc make python3 python3-venv python3-dev python3-pip default-jdk \
-        ripgrep fd-find bat util-linux \
+        ripgrep fd-find bat btop util-linux \
         libevent-dev libncurses-dev bison pkg-config
 
     # Debian/Ubuntu ship bat as batcat
