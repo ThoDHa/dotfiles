@@ -223,12 +223,15 @@ step_stow() {
 step_system_packages() {
     sudo apt-get update -q
     # util-linux provides flock, used by the tasks board tool's dashboard lock.
+    # gcc/g++/make/cmake/ninja-build/gdb are the cpp toolchain: C/C++ builds,
+    # CMake/CTest projects, and the neotest-ctest adapter flow.
     # libevent-dev/libncurses-dev/bison/pkg-config are tmux build deps: tmux is
     # built from source in step_tmux rather than installed from apt.
     sudo apt-get install -y \
         git curl wget zip unzip tree stow patch \
         zsh \
-        gcc make python3 python3-venv python3-dev python3-pip default-jdk \
+        gcc g++ make cmake ninja-build gdb python3 python3-venv python3-dev \
+        python3-pip default-jdk \
         ripgrep fd-find bat btop util-linux \
         libevent-dev libncurses-dev bison pkg-config
 
